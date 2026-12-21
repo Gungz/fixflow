@@ -44,6 +44,7 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
     vi.stubEnv("NEBIUS_BASE_URL", "https://api.tokenfactory.nebius.com/v1/");
     vi.stubEnv("NEBIUS_MODEL", "test-model");
     vi.stubEnv("FIRECRAWL_API_KEY", "test-firecrawl-key");
+    vi.stubEnv("MONID_API_KEY", "");
     vi.stubEnv("LUXOR_WORKER_URL", "http://worker.test");
   });
 
@@ -176,10 +177,13 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
     expect(result.markup).toContain(
       'branch = DiagnosticBranch("Did the light turn on?", "Yes", "No")',
     );
-    expect(result.markup).toContain("VideoGuide(");
+    expect(result.markup).not.toContain("VideoGuide(");
     expect(result.markup).not.toContain("VerifyReceipt");
 
     const view = await t.query(api.sessions.getBySlug, { slug });
+    expect(view?.session.videoStatus).toBe("pending");
+    expect(view?.session.videoQuestion).toBe("Did the light turn on?");
+    expect(view?.session.openuiMarkup).not.toContain("VideoGuide(");
     expect(view?.session.manualUrl).toBe(
       "https://example.com/daikin-manual.pdf",
     );

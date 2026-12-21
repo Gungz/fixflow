@@ -94,10 +94,18 @@ http.route({
       markup = existing.session.openuiMarkup;
       const branch = extractBranch(markup);
       const normalized = event.text.trim().toLowerCase();
+      const yesLabel = branch?.yesLabel.toLowerCase() ?? "";
+      const noLabel = branch?.noLabel.toLowerCase() ?? "";
       const isYes =
-        branch !== null && normalized === branch.yesLabel.toLowerCase();
+        branch !== null &&
+        (normalized === yesLabel ||
+          normalized === "yes" ||
+          normalized === "y");
       const isNo =
-        branch !== null && normalized === branch.noLabel.toLowerCase();
+        branch !== null &&
+        (normalized === noLabel ||
+          normalized === "no" ||
+          normalized === "n");
 
       if (branch && (isYes || isNo)) {
         const answer = isYes ? branch.yesLabel : branch.noLabel;

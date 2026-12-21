@@ -21,9 +21,9 @@ export function VideoGuideView({
       parsed.provider === "direct");
 
   return (
-    <section className="ff-video" aria-label="Video guide">
+    <section className="ff-video" id="ff-step-video" aria-label="Video for this question">
       <header className="ff-video-head">
-        <p className="ff-video-kicker">Video guide</p>
+        <p className="ff-video-kicker">Video for This Question</p>
         <h2>{title}</h2>
         {note ? <p className="ff-video-note">{note}</p> : null}
       </header>
@@ -94,7 +94,7 @@ export function VideoGuideView({
 export const VideoGuide = defineComponent({
   name: "VideoGuide",
   description:
-    "Optional video guide card with an embedded player. Include only when a real video URL is supplied in context; use the exact URL and never invent video URLs. At most one VideoGuide per board.",
+    "Optional step video card with an embedded player. FixFlow attaches the verified video for the current question automatically; models must not invent VideoGuide entries. At most one VideoGuide per board, always last.",
   props: z.object({
     title: z.string(),
     url: z.string(),

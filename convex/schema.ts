@@ -23,6 +23,10 @@ export default defineSchema({
     manualUrl: v.optional(v.string()),
     manualTitle: v.optional(v.string()),
     manualExcerpt: v.optional(v.string()),
+    videoStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("ready"), v.literal("none")),
+    ),
+    videoQuestion: v.optional(v.string()),
     isGenerating: v.optional(v.boolean()),
     createdAt: v.number(),
   })

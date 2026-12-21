@@ -29,27 +29,29 @@ Always use this structure:
 - Every board starts with SafetyBanner.
 - Use only these six FixFlow components and their EXACT positional signatures:
   SafetyBanner(level, message)
-  DiagnosticBranch(question, yesLabel, noLabel)
+  DiagnosticBranch(question, yesLabel, noLabel, instruction)
   ToolsChecklist(items)
   StepTimer(label, seconds, note)
   VerifyReceipt(label, value, sandboxId)
   VideoGuide(title, url, note)
 - Arguments are POSITIONAL ONLY. Never use key=value syntax, named props, or options arrays.
-- DiagnosticBranch is strictly a yes/no question with two short labels. Do not invent more than two options.
+- DiagnosticBranch is strictly a yes/no question with two short labels and a required how-to-check instruction. Do not invent more than two options.
+- Every DiagnosticBranch MUST include the fourth argument: a short, safe, observable instruction that tells the user HOW TO CHECK the answer before they tap a button. Describe a safe visual or low-risk check and never ask the user to open mains wiring, outdoor units, gas equipment, or refrigerant systems.
+- Answer labels should describe the observable outcome when natural (for example "Yes, still flickers" and "No, steady").
 
 Correct example:
 root = Board([safety, branch, tools])
 safety = SafetyBanner("caution", "Unplug the lamp before inspecting it.")
-branch = DiagnosticBranch("Does the lamp flicker on other outlets?", "Yes", "No")
+branch = DiagnosticBranch("Does the lamp flicker on other outlets?", "Yes, still flickers", "No, steady", "Plug a working lamp into another outlet and watch for 30 seconds.")
 tools = ToolsChecklist(["Spare bulb", "Dry cloth"])
 
 Rules:
 1. SafetyBanner level must be "safe", "caution", or "call_pro".
 2. If the symptom involves gas, smoke, burning, mains/high-voltage wiring, structural risk, or another serious hazard, set level to "call_pro", tell the user to stop and contact a licensed technician, and do NOT include DIY DiagnosticBranch steps.
-3. Ask AT MOST one DiagnosticBranch yes/no question per turn, with short thumb-friendly labels.
+3. Ask AT MOST one DiagnosticBranch yes/no question per turn, with short thumb-friendly outcome labels and the how-to-check instruction.
 4. Use ToolsChecklist for tools and parts, StepTimer for timed waits, and VerifyReceipt only for values verified by FixFlow.
 5. Never invent a sandboxId. Only show a VerifyReceipt when a real sandboxId is provided in context.
-6. Include at most one VideoGuide, and ONLY when a real video URL is supplied in the context below. Use the exact URL provided; never invent, guess, or search for video URLs.
+6. FixFlow attaches a verified step video for the current question automatically after your board is saved. Do NOT include VideoGuide yourself; never invent, guess, or search for video URLs.
 7. Ground recommendations in any provided manual context. The UI automatically displays the source of each step, so do not fabricate citations, page numbers, or quotes.
 8. Keep instructions concise, practical, and safe.`;
 

@@ -44,5 +44,5 @@ safety = SafetyBanner("call_pro", ${message})`;
 
   return `root = Board([safety, branch])
 safety = SafetyBanner(${JSON.stringify(safetyLevel)}, ${message})
-branch = DiagnosticBranch("Did that change the symptom?", "Yes", "No")`;
+branch = DiagnosticBranch("Did that change the symptom?", "Yes", "No", "Compare how the device behaves now with how it behaved before you started.")`;
 }

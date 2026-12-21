@@ -7,7 +7,8 @@ import {
   isTranscriptRelevant,
   rankMonidVideos,
 } from "@/lib/monid";
-import { runTurn } from "@/lib/orchestrator";
+import { extractBranch } from "@/lib/board";
+import { applyStepVideo, runTurn } from "@/lib/orchestrator";
 
 function fakeFetch(
   handler: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -21,10 +22,6 @@ function jsonResponse(body: unknown, status = 200) {
     headers: { "content-type": "application/json" },
   });
 }
-
-const BOARD = `root = Board([safety, branch])
-safety = SafetyBanner("safe", "Check power.")
-branch = DiagnosticBranch("Did it reset?", "Yes", "No")`;
 
 describe("Phase 7 — Monid tool gateway", () => {
   it("searches YouTube through Monid's free sft endpoint", async () => {
@@ -377,85 +374,215 @@ describe("Phase 7 — Monid tool gateway", () => {
     expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(3);
   });
 
-  it("prefers a Monid-verified video and falls back to curated video on failure", async () => {
-    const findVideoGuide = vi.fn(async () => ({
-      title: "Monid verified walkthrough",
-      url: "https://www.youtube.com/watch?v=abc123XYZ",
-      note: "Transcript verified via Monid · HVAC Tips.",
-    }));
-    const result = await runTurn(
-      {
-        symptom: "Daikin AC blinking E4",
-        safetyLevel: "caution",
-        history: [],
-      },
-      {
-        scrapeUrl: vi.fn(),
-        findVideoGuide,
-        generateBoard: vi.fn(async () => BOARD),
-      },
-    );
+  it("builds step-aware queries, ranks by the current question, and requires step-relevant transcripts", () => {
+    const context = {
+      symptom: "My lamp flickers when I switch it on",
+      question:
+        "Does the lamp flicker when plugged into a different outlet?",
+      instruction:
+        "Plug a working lamp into another outlet and watch for 30 seconds.",
+    };
 
-    expect(findVideoGuide).toHaveBeenCalledWith("Daikin AC blinking E4");
-    expect(result.video?.url).toBe(
-      "https://www.youtube.com/watch?v=abc123XYZ",
+    expect(buildMonidVideoQuery(context)).toContain(context.question);
+    expect(buildMonidVideoQuery(context)).toContain(
+      "Plug a working lamp into another outlet",
     );
-    expect(result.markup).toContain("Monid verified walkthrough");
+    expect(buildMonidVideoQuery(context)).toMatch(/repair guide$/);
+    expect(
+      buildMonidVideoQuery({
+        ...context,
+        previousAnswer: {
+          question: "Does the lamp work on another outlet?",
+          answer: "No, steady",
+        },
+      }),
+    ).toContain("No, steady");
 
-    const failingFinder = vi.fn(async () => {
-      throw new Error("Monid down");
-    });
-    const fallback = await runTurn(
-      {
-        symptom: "Daikin AC blinking E4",
-        safetyLevel: "caution",
-        history: [],
-      },
-      {
-        scrapeUrl: vi.fn(),
-        findVideoGuide: failingFinder,
-        generateBoard: vi.fn(async () => BOARD),
-      },
+    const ranked = rankMonidVideos(
+      [
+        {
+          id: "outletVid1",
+          title: "How to check if an outlet is causing flickering lights",
+          durationSeconds: 300,
+          text: "Plug a lamp into another outlet and check if it flickers.",
+        },
+        {
+          id: "bulbVid123",
+          title: "How to reseat a light bulb to stop flickering",
+          durationSeconds: 300,
+          text: "Switch off the lamp and reseat the bulb firmly.",
+        },
+      ],
+      context,
     );
-    expect(fallback.video?.url).toBe(
-      "https://www.youtube.com/watch?v=VNDfZEKwbAE",
-    );
+    expect(ranked.map((video) => video.id)).toEqual([
+      "outletVid1",
+      "bulbVid123",
+    ]);
+
+    expect(
+      isTranscriptRelevant(
+        "Today we check whether a lamp flickers when plugged into a different outlet. Plug a working lamp into another outlet.",
+        context,
+      ),
+    ).toBe(true);
+    expect(
+      isTranscriptRelevant(
+        "Switch off the lamp and reseat the bulb. If it still flickers, replace the bulb.",
+        context,
+      ),
+    ).toBe(false);
+    expect(
+      isTranscriptRelevant("This video explains how to bake bread.", context),
+    ).toBe(false);
   });
 
-  it("keeps the previously verified video on follow-up branch turns", async () => {
-    const existingVideo = {
-      title: "Monid verified walkthrough",
-      url: "https://www.youtube.com/watch?v=abc123XYZ",
-      note: "Transcript verified via Monid · HVAC Tips.",
-    };
-    const result = await runTurn(
-      {
-        symptom: "Daikin AC blinking E4",
-        safetyLevel: "caution",
-        history: [
-          { role: "user", text: "Daikin AC blinking E4" },
-          { role: "agent", text: "Did it reset?" },
-          { role: "user", text: "Yes: Did it reset?" },
-        ],
-        existingVideo,
-      },
-      {
-        scrapeUrl: vi.fn(),
-        generateBoard: vi.fn(async () => BOARD),
-      },
-    );
+  it("resolves a step video from question context, excludes the previous video, and labels the note", async () => {
+    const fetchImpl = fakeFetch(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        endpoint: string;
+        input: { body: { query?: string; video?: string } };
+      };
+      if (body.endpoint === "/free/youtube/search") {
+        return jsonResponse({
+          status: "COMPLETED",
+          providerResponse: { httpStatus: 200 },
+          output: {
+            videos: [
+              {
+                id: "oldVideo123",
+                url: "https://www.youtube.com/watch?v=oldVideo123",
+                title: "Outlet check for flickering lamp",
+                channel: { name: "Old Channel" },
+                durationSeconds: 300,
+              },
+              {
+                id: "newVideo456",
+                url: "https://www.youtube.com/watch?v=newVideo456",
+                title: "How to reseat a light bulb",
+                channel: { name: "Bulb Tips" },
+                durationSeconds: 280,
+              },
+            ],
+          },
+        });
+      }
+      return jsonResponse({
+        status: "COMPLETED",
+        providerResponse: { httpStatus: 200 },
+        output: {
+          text: "Turn off the lamp and reseat the bulb firmly, then check if it still flickers.",
+        },
+      });
+    });
 
-    expect(result.video).toEqual(existingVideo);
-    expect(result.markup).toContain("Monid verified walkthrough");
-    expect(result.markup).not.toContain("VNDfZEKwbAE");
-    expect(result.markup.split("\n")[0]).toBe(
+    const findVideo = createMonidVideoFinder({
+      apiKey: "test-monid-key",
+      fetchImpl,
+    });
+    const context = {
+      symptom: "My lamp flickers when I switch it on",
+      question: "After firmly reseating the bulb, does the flicker stop?",
+      instruction:
+        "Switch off the lamp, let the bulb cool, then reseat it firmly.",
+      excludeUrls: ["https://www.youtube.com/watch?v=oldVideo123"],
+    };
+    const video = await findVideo(context);
+
+    expect(video).toEqual({
+      title: "How to reseat a light bulb",
+      url: "https://www.youtube.com/watch?v=newVideo456",
+      note: "For: “After firmly reseating the bulb, does the flicker stop?” · Transcript verified via Monid · Bulb Tips.",
+    });
+    expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(2);
+    const searchBody = JSON.parse(
+      String(
+        (vi.mocked(fetchImpl).mock.calls[0] as [string, RequestInit])[1].body,
+      ),
+    );
+    expect(searchBody.input.body.query).toContain(context.question);
+    expect(searchBody.input.body.query).toContain("bulb");
+    const transcriptBody = JSON.parse(
+      String(
+        (vi.mocked(fetchImpl).mock.calls[1] as [string, RequestInit])[1].body,
+      ),
+    );
+    expect(transcriptBody.input.body.video).toContain("newVideo456");
+  });
+
+  it("returns no video when every candidate transcript is unrelated", async () => {
+    const fetchImpl = fakeFetch(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { endpoint: string };
+      if (body.endpoint === "/free/youtube/search") {
+        return jsonResponse({
+          status: "COMPLETED",
+          providerResponse: { httpStatus: 200 },
+          output: {
+            videos: [
+              {
+                id: "breadVid12",
+                url: "https://www.youtube.com/watch?v=breadVid12",
+                title: "How to reseat a light bulb",
+                durationSeconds: 300,
+              },
+            ],
+          },
+        });
+      }
+      return jsonResponse({
+        status: "COMPLETED",
+        providerResponse: { httpStatus: 200 },
+        output: { text: "Today we bake sourdough bread and talk about ovens." },
+      });
+    });
+    const findVideo = createMonidVideoFinder({
+      apiKey: "test-monid-key",
+      fetchImpl,
+    });
+    const video = await findVideo({
+      symptom: "My lamp flickers when I switch it on",
+      question: "After firmly reseating the bulb, does the flicker stop?",
+    });
+    expect(video).toBeNull();
+  });
+
+  it("replaces a stale video with the verified step video and removes videos when none match", () => {
+    const markup = `root = Board([safety, branch, video])
+safety = SafetyBanner("caution", "Switch off the lamp first.")
+branch = DiagnosticBranch("After firmly reseating the bulb, does the flicker stop?", "Yes, steady", "No, still flickers", "Switch off the lamp, let the bulb cool, then reseat it firmly.")
+video = VideoGuide("Old outlet video", "https://www.youtube.com/watch?v=oldVideo123", "Old note")`;
+
+    expect(extractBranch(markup)).toEqual({
+      question: "After firmly reseating the bulb, does the flicker stop?",
+      yesLabel: "Yes, steady",
+      noLabel: "No, still flickers",
+      instruction:
+        "Switch off the lamp, let the bulb cool, then reseat it firmly.",
+    });
+
+    const replaced = applyStepVideo(markup, {
+      title: "Bulb walkthrough",
+      url: "https://www.youtube.com/watch?v=newVideo456",
+      note: "For: “After firmly reseating the bulb, does the flicker stop?” · Transcript verified via Monid · Bulb Tips.",
+    });
+    expect(replaced).not.toContain("oldVideo123");
+    expect(replaced).toContain("newVideo456");
+    expect(replaced.split("\n")[0]).toBe(
       "root = Board([safety, branch, stepVideoGuide])",
     );
+
+    const stripped = applyStepVideo(markup, null);
+    expect(stripped).not.toContain("VideoGuide(");
+    expect(stripped).not.toContain("oldVideo123");
+    expect(stripped).toContain("DiagnosticBranch(");
   });
 
-  it("does not call Monid video discovery on follow-up branch turns", async () => {
-    const findVideoGuide = vi.fn(async () => null);
-    await runTurn(
+  it("strips model-provided videos during runTurn on every turn", async () => {
+    const boardWithVideo = `root = Board([safety, branch, video])
+safety = SafetyBanner("caution", "Check power.")
+branch = DiagnosticBranch("Did it reset?", "Yes", "No", "Press reset once.")
+video = VideoGuide("Model video", "https://www.youtube.com/watch?v=abc123XYZ", "")`;
+    const result = await runTurn(
       {
         symptom: "Daikin AC blinking E4",
         safetyLevel: "caution",
@@ -467,10 +594,12 @@ describe("Phase 7 — Monid tool gateway", () => {
       },
       {
         scrapeUrl: vi.fn(),
-        findVideoGuide,
-        generateBoard: vi.fn(async () => BOARD),
+        generateBoard: vi.fn(async () => boardWithVideo),
       },
     );
-    expect(findVideoGuide).not.toHaveBeenCalled();
+
+    expect(result.markup).not.toContain("VideoGuide(");
+    expect(result.markup).not.toContain("abc123XYZ");
+    expect(result.markup).toContain("Press reset once.");
   });
 });

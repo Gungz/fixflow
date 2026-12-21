@@ -1,17 +1,19 @@
-import { canonicalizeBoardMarkup } from "./board";
+import {
+  canonicalizeBoardMarkup,
+  extractBranch,
+  extractBranchQuestion,
+  stripVideoGuides,
+} from "./board";
 import type { ChatMessage } from "./nebius";
 import {
   buildManualContextMessage,
   buildVerificationContextMessage,
-  buildVideoContextMessage,
   FIXFLOW_SYSTEM_PROMPT,
 } from "./prompts";
 import { detectFirstUrl } from "./url";
-import {
-  extractVideoLinks,
-  findCuratedVideo,
-  type VideoGuideRef,
-} from "./videos";
+import type { VideoGuideRef } from "./videos";
+
+export { extractBranch, extractBranchQuestion };
 
 export type VerificationContext = {
   label: string;
@@ -47,7 +49,6 @@ export type RunTurnInput = {
   safetyLevel: SafetyLevel;
   history: HistoryEvent[];
   verification?: VerificationContext;
-  existingVideo?: VideoGuideRef | null;
 };
 
 export type RunTurnAdapters = {
@@ -56,7 +57,6 @@ export type RunTurnAdapters = {
     query: string,
     options?: SourceSearchOptions,
   ) => Promise<SourceSearchResult[]>;
-  findVideoGuide?: (symptom: string) => Promise<VideoGuideRef | null>;
   generateBoard: (input: {
     messages: ChatMessage[];
     onToken?: (partial: string) => void;
@@ -75,7 +75,6 @@ export type RunTurnResult = {
   scrapedUrl?: string;
   scrapedTitle?: string;
   scrapedExcerpt?: string;
-  video?: VideoGuideRef;
   scrapeError?: string;
   generationError?: string;
 };
@@ -109,7 +108,7 @@ export function buildFallbackMarkup(safetyLevel: SafetyLevel): string {
       : "Start with a safe visual check and confirm the device is powered off before touching anything.";
   return `root = Board([safety, branch])
 safety = SafetyBanner(${JSON.stringify(level)}, ${JSON.stringify(message)})
-branch = DiagnosticBranch("What changed after the last step?", "Better", "Worse")`;
+branch = DiagnosticBranch("What changed after the last step?", "Better", "Worse", "Compare how the device behaves now with how it behaved before the last step.")`;
 }
 
 const ERROR_CODE_PATTERN = /\b([A-Z]{1,2}\d{1,2})\b/;
@@ -368,27 +367,17 @@ export function ensureVideo(
   return `${result.replace(rootMatch[0], updatedRoot)}\n${statement}`;
 }
 
-export function extractBranch(markup: string): {
-  question: string;
-  yesLabel: string;
-  noLabel: string;
-} | null {
-  const match = markup.match(
-    /DiagnosticBranch\s*\(\s*("(?:[^"\\]|\\.)*")(?:\s*,\s*("(?:[^"\\]|\\.)*"))?(?:\s*,\s*("(?:[^"\\]|\\.)*"))?/,
-  );
-  if (!match) return null;
-  try {
-    const question = JSON.parse(match[1]) as string;
-    const yesLabel = match[2] ? (JSON.parse(match[2]) as string) : "Yes";
-    const noLabel = match[3] ? (JSON.parse(match[3]) as string) : "No";
-    return { question, yesLabel, noLabel };
-  } catch {
-    return null;
-  }
-}
-
-export function extractBranchQuestion(markup: string): string | null {
-  return extractBranch(markup)?.question ?? null;
+/**
+ * Replace any video on the board with the verified step video, or remove all
+ * videos when nothing verified for the current question.
+ */
+export function applyStepVideo(
+  markup: string,
+  video: VideoGuideRef | null,
+): string {
+  const cleaned = stripVideoGuides(markup);
+  if (!video) return canonicalizeBoardMarkup(cleaned);
+  return canonicalizeBoardMarkup(ensureVideo(cleaned, video));
 }
 
 function toChatMessages(history: HistoryEvent[]): ChatMessage[] {
@@ -420,17 +409,6 @@ export async function runTurn(
   let scrapedExcerpt: string | undefined;
   let scrapeError: string | undefined;
   let scrapedManual: ScrapedManual | undefined;
-  let videoGuide: VideoGuideRef | undefined =
-    input.existingVideo ?? findCuratedVideo(input.symptom) ?? undefined;
-  const directVideo = extractVideoLinks(input.symptom)[0];
-  if (directVideo) videoGuide = directVideo;
-  let manualVideoFound = Boolean(input.existingVideo);
-
-  const isFirstTurn = !input.history.some((event) => event.role === "agent");
-  const videoDiscoveryPromise =
-    adapters.findVideoGuide && !directVideo && isFirstTurn
-      ? adapters.findVideoGuide(input.symptom).catch(() => null)
-      : Promise.resolve(null);
 
   const applyManual = (manual: ScrapedManual, fallbackUrl: string) => {
     const resolvedUrl = manual.url || fallbackUrl;
@@ -438,11 +416,6 @@ export async function runTurn(
     scrapedUrl = resolvedUrl;
     scrapedTitle = manual.title?.trim() || undefined;
     scrapedExcerpt = extractSourceExcerpt(manual.markdown, input.symptom);
-    const manualVideo = extractVideoLinks(manual.markdown)[0];
-    if (manualVideo && !input.existingVideo) {
-      videoGuide = manualVideo;
-      manualVideoFound = true;
-    }
     messages.push({
       role: "user",
       content: buildManualContextMessage({
@@ -497,11 +470,6 @@ export async function runTurn(
     }
   }
 
-  const discoveredVideo = await videoDiscoveryPromise;
-  if (discoveredVideo && !manualVideoFound) {
-    videoGuide = discoveredVideo;
-  }
-
   let verification = input.verification;
   if (!verification && adapters.verify) {
     try {
@@ -522,18 +490,13 @@ export async function runTurn(
     });
   }
 
-  if (videoGuide) {
-    messages.push({
-      role: "user",
-      content: buildVideoContextMessage(videoGuide),
-    });
-  }
-
   const withExtras = (markup: string) => {
     const withReceipt = verification
       ? ensureReceipt(markup, verification)
       : markup;
-    return canonicalizeBoardMarkup(ensureVideo(withReceipt, videoGuide));
+    // Step videos are resolved asynchronously after the question is saved, so
+    // never keep a model-invented VideoGuide in the immediate board.
+    return canonicalizeBoardMarkup(stripVideoGuides(withReceipt));
   };
 
   try {
@@ -547,7 +510,6 @@ export async function runTurn(
         scrapedUrl,
         scrapedTitle,
         scrapedExcerpt,
-        video: videoGuide,
         scrapeError,
       };
     }
@@ -558,7 +520,6 @@ export async function runTurn(
       scrapedUrl,
       scrapedTitle,
       scrapedExcerpt,
-      video: videoGuide,
       scrapeError,
     };
   } catch (error) {
@@ -569,7 +530,6 @@ export async function runTurn(
       scrapedUrl,
       scrapedTitle,
       scrapedExcerpt,
-      video: videoGuide,
       scrapeError,
       generationError: error instanceof Error ? error.message : String(error),
     };

@@ -1,0 +1,221 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "../src/app/globals.css";
+import { RepairBoard } from "../src/components/openui/RepairBoard";
+import type { VideoStatus } from "../src/components/openui/context";
+import { applyStepVideo } from "../src/lib/orchestrator";
+import type { VideoGuideRef } from "../src/lib/videos";
+
+type Scenario = "lamp" | "no-video" | "failure" | "hazard";
+
+type HarnessState = {
+  step: 0 | 1;
+  videoStatus: VideoStatus;
+  toolsChecked: string[];
+};
+
+const OUTLET_VIDEO: VideoGuideRef = {
+  title: "How to check if an outlet is causing flickering lights",
+  url: "https://www.youtube.com/watch?v=outletVid1",
+  note: "For: “Does the lamp flicker when plugged into a different outlet?” · Transcript verified via Monid · Lamp Tips.",
+};
+
+const BULB_VIDEO: VideoGuideRef = {
+  title: "How to reseat a light bulb safely",
+  url: "https://www.youtube.com/watch?v=bulbVid222",
+  note: "For: “After firmly reseating the bulb, does the flicker stop?” · Transcript verified via Monid · Bulb Tips.",
+};
+
+const TURN_ONE_BOARD = `root = Board([safety, branch, tools])
+safety = SafetyBanner("caution", "Keep the lamp unplugged while moving it between outlets.")
+branch = DiagnosticBranch("Does the lamp flicker when plugged into a different outlet?", "Yes, still flickers", "No, steady", "Plug a working lamp into the same outlet. If it also flickers, the outlet is the likely cause. Keep the lamp unplugged while moving it.")
+tools = ToolsChecklist(["Working lamp", "Spare bulb"])`;
+
+const TURN_TWO_BOARD = `root = Board([safety, branch, tools])
+safety = SafetyBanner("caution", "Switch off and unplug the lamp before touching the bulb.")
+branch = DiagnosticBranch("After firmly reseating the bulb, does the flicker stop?", "Yes, steady", "No, still flickers", "Switch off the lamp, let the bulb cool, then reseat it firmly. Turn it back on and watch for 30 seconds.")
+tools = ToolsChecklist(["Spare bulb", "Dry cloth"])`;
+
+const HAZARD_BOARD = `root = Board([safety])
+safety = SafetyBanner("call_pro", "Potential gas hazard detected. Stop and contact a licensed technician before continuing.")`;
+
+function parseScenario(value: string | null): Scenario {
+  if (
+    value === "no-video" ||
+    value === "failure" ||
+    value === "hazard" ||
+    value === "lamp"
+  ) {
+    return value;
+  }
+  return "lamp";
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
+type E2eWindow = Window & {
+  __e2eHoldBranch?: boolean;
+  __e2eReleaseBranch?: () => void;
+  __e2eHoldVideo?: boolean;
+  __e2eReleaseVideo?: () => void;
+};
+
+async function waitForBranchStep() {
+  const e2eWindow = window as E2eWindow;
+  if (e2eWindow.__e2eHoldBranch) {
+    await new Promise<void>((resolve) => {
+      e2eWindow.__e2eReleaseBranch = resolve;
+    });
+    return;
+  }
+  await sleep(700);
+}
+
+function loadState(storageKey: string, scenario: Scenario): HarnessState {
+  const fallback: HarnessState = {
+    step: 0,
+    videoStatus: scenario === "hazard" ? "none" : "pending",
+    toolsChecked: [],
+  };
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<HarnessState>;
+    const step = parsed.step === 1 ? 1 : 0;
+    const videoStatus: VideoStatus =
+      parsed.videoStatus === "ready" ||
+      parsed.videoStatus === "none" ||
+      parsed.videoStatus === "pending"
+        ? parsed.videoStatus
+        : fallback.videoStatus;
+    const toolsChecked = Array.isArray(parsed.toolsChecked)
+      ? parsed.toolsChecked.filter((item): item is string => typeof item === "string")
+      : [];
+    return { step, videoStatus, toolsChecked };
+  } catch {
+    return fallback;
+  }
+}
+
+function Harness() {
+  const params = new URLSearchParams(window.location.search);
+  const scenario = parseScenario(params.get("scenario"));
+  const sid = params.get("sid") ?? "default";
+  const storageKey = `fixflow-e2e:${sid}`;
+
+  const [state, setState] = useState<HarnessState>(() =>
+    loadState(storageKey, scenario),
+  );
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch {
+      // Storage is best-effort in the harness.
+    }
+  }, [state, storageKey]);
+
+  useEffect(() => {
+    if (scenario === "hazard" || state.videoStatus !== "pending") return;
+    const e2eWindow = window as E2eWindow;
+    const resolveVideo = () => {
+      setState((previous) => {
+        if (previous.videoStatus !== "pending") return previous;
+        const shouldHaveVideo =
+          previous.step === 0 || scenario !== "no-video";
+        return {
+          ...previous,
+          videoStatus: shouldHaveVideo ? "ready" : "none",
+        };
+      });
+    };
+    if (e2eWindow.__e2eHoldVideo) {
+      e2eWindow.__e2eReleaseVideo = resolveVideo;
+      return () => {
+        if (e2eWindow.__e2eReleaseVideo === resolveVideo) {
+          e2eWindow.__e2eReleaseVideo = undefined;
+        }
+      };
+    }
+    const timer = window.setTimeout(resolveVideo, 650);
+    return () => window.clearTimeout(timer);
+  }, [scenario, state.videoStatus, state.step]);
+
+  async function handleBranch() {
+    if (scenario === "failure") {
+      await sleep(550);
+      throw new Error("Mocked branch failure");
+    }
+    setIsGenerating(true);
+    try {
+      await waitForBranchStep();
+      setState((previous) => ({
+        ...previous,
+        step: 1,
+        videoStatus: scenario === "no-video" ? "none" : "pending",
+      }));
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  function handleToggleTool(tool: string) {
+    setState((previous) => ({
+      ...previous,
+      toolsChecked: previous.toolsChecked.includes(tool)
+        ? previous.toolsChecked.filter((item) => item !== tool)
+        : [...previous.toolsChecked, tool],
+    }));
+  }
+
+  const baseBoard =
+    scenario === "hazard"
+      ? HAZARD_BOARD
+      : state.step === 0
+        ? TURN_ONE_BOARD
+        : TURN_TWO_BOARD;
+  const stepVideo =
+    scenario === "hazard" || state.videoStatus !== "ready"
+      ? null
+      : state.step === 0
+        ? OUTLET_VIDEO
+        : scenario === "no-video"
+          ? null
+          : BULB_VIDEO;
+  const markup = applyStepVideo(baseBoard, stepVideo);
+
+  return (
+    <main id="main" className="ff-shell">
+      <header className="ff-topbar">
+        <p className="ff-kicker">FixFlow</p>
+        <h1>My lamp flickers when I switch it on</h1>
+        <p className="ff-share">
+          Shareable board: <code translate="no">/s/e2e-{sid}</code>
+        </p>
+      </header>
+
+      {isGenerating ? (
+        <p className="ff-status ff-status-working" role="status">
+          <span className="ff-spinner" aria-hidden="true" />
+          Updating repair board…
+        </p>
+      ) : null}
+
+      <RepairBoard
+        markup={markup}
+        checkedTools={state.toolsChecked}
+        isGenerating={isGenerating}
+        videoStatus={scenario === "hazard" ? "none" : state.videoStatus}
+        onToggleTool={handleToggleTool}
+        onBranch={scenario === "hazard" ? undefined : handleBranch}
+      />
+    </main>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<Harness />);

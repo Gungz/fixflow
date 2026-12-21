@@ -34,8 +34,8 @@ export const fixflowLibrary = createLibrary({
       components: [...FIXFLOW_COMPONENT_NAMES],
       notes: [
         "Always wrap the board in root = Board([...]) and emit SafetyBanner first.",
-        "Ask at most one DiagnosticBranch question per turn.",
-        "Include at most one VideoGuide, only when a real video URL is provided in context.",
+        "Ask at most one DiagnosticBranch question per turn and always include its fourth instruction argument.",
+        "VideoGuide is attached automatically for the current question; models must not invent video URLs.",
       ],
     },
   ],

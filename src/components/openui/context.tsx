@@ -8,12 +8,15 @@ export type BranchSelection = {
   answer: string;
 };
 
+export type VideoStatus = "pending" | "ready" | "none";
+
 export type BoardActions = {
   checkedTools: string[];
   onToggleTool?: (tool: string) => void;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
   provenance?: BoardProvenance;
   isGenerating?: boolean;
+  videoStatus?: VideoStatus;
 };
 
 const BoardActionsContext = createContext<BoardActions | null>(null);

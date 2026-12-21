@@ -9,7 +9,7 @@ import {
   findCuratedVideo,
   parseVideoUrl,
 } from "@/lib/videos";
-import { ensureVideo, runTurn } from "@/lib/orchestrator";
+import { applyStepVideo, ensureVideo, runTurn } from "@/lib/orchestrator";
 import { FIXFLOW_SYSTEM_PROMPT } from "@/lib/prompts";
 
 const BOARD = `root = Board([safety, branch])
@@ -99,8 +99,12 @@ describe("Phase 5 — source provenance and video guides", () => {
     );
   });
 
-  it("injects a real VideoGuide and passes video context to the model", async () => {
-    const generateBoard = vi.fn(async () => BOARD);
+  it("keeps the immediate board free of model-invented videos until step video resolution", async () => {
+    const boardWithVideo = `root = Board([safety, branch, video])
+safety = SafetyBanner("safe", "Check power.")
+branch = DiagnosticBranch("Did the light turn on?", "Yes", "No", "Flip the switch once.")
+video = VideoGuide("Invented", "https://youtube.com/watch?v=FAKE123456", "")`;
+    const generateBoard = vi.fn(async () => boardWithVideo);
     const result = await runTurn(
       {
         symptom: "Daikin AC blinking E4",
@@ -110,23 +114,32 @@ describe("Phase 5 — source provenance and video guides", () => {
       { scrapeUrl: vi.fn(), generateBoard },
     );
 
-    expect(result.video?.url).toBe(
-      "https://www.youtube.com/watch?v=VNDfZEKwbAE",
-    );
-    expect(result.markup).toContain("VideoGuide(");
-    expect(result.markup).toContain(
-      "https://www.youtube.com/watch?v=VNDfZEKwbAE",
-    );
+    expect(result.markup).not.toContain("VideoGuide(");
+    expect(result.markup).not.toContain("FAKE123456");
 
     const [{ messages }] = generateBoard.mock.calls[0] as unknown as [
       { messages: Array<{ content: string }> },
     ];
     expect(
-      messages.some((message) => message.content.includes("VideoGuide(")),
+      messages.some((message) =>
+        message.content.includes("attaches a verified step video"),
+      ),
     ).toBe(true);
+
+    const withStepVideo = applyStepVideo(result.markup, {
+      title: "Step video",
+      url: "https://www.youtube.com/watch?v=VNDfZEKwbAE",
+      note: "For: “Did the light turn on?” · Transcript verified via Monid.",
+    });
+    expect(withStepVideo).toContain(
+      "https://www.youtube.com/watch?v=VNDfZEKwbAE",
+    );
+    expect(withStepVideo.split("\n")[0]).toBe(
+      "root = Board([safety, branch, stepVideoGuide])",
+    );
   });
 
-  it("prefers a video found in scraped manual markdown and returns the manual title", async () => {
+  it("scrapes linked manual markdown and returns its title without injecting videos synchronously", async () => {
     const scrapeUrl = vi.fn(async () => ({
       url: "https://example.com/manual",
       title: "Daikin Manual",
@@ -143,8 +156,8 @@ describe("Phase 5 — source provenance and video guides", () => {
     );
 
     expect(result.scrapedTitle).toBe("Daikin Manual");
-    expect(result.video?.title).toBe("Reset walkthrough");
-    expect(result.markup).toContain(
+    expect(result.markup).not.toContain("VideoGuide(");
+    expect(result.markup).not.toContain(
       "https://www.youtube.com/watch?v=nIQyVf7zzmw",
     );
   });
@@ -167,7 +180,11 @@ fakeVideo = VideoGuide("Invented", "https://youtube.com/watch?v=FAKE123456", "")
     expect(result).toContain("Real video");
   });
 
-  it("documents VideoGuide and source behavior in the system prompt", () => {
+  it("documents question instructions, VideoGuide, and source behavior in the system prompt", () => {
+    expect(FIXFLOW_SYSTEM_PROMPT).toContain(
+      "DiagnosticBranch(question, yesLabel, noLabel, instruction)",
+    );
+    expect(FIXFLOW_SYSTEM_PROMPT).toContain("HOW TO CHECK");
     expect(FIXFLOW_SYSTEM_PROMPT).toContain("VideoGuide(title, url, note)");
     expect(FIXFLOW_SYSTEM_PROMPT).toContain("never invent");
     expect(FIXFLOW_SYSTEM_PROMPT).toContain("automatically displays the source");

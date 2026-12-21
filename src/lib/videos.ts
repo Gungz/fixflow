@@ -4,6 +4,18 @@ export type VideoGuideRef = {
   note?: string;
 };
 
+export type StepVideoContext = {
+  symptom: string;
+  question: string;
+  instruction?: string;
+  previousAnswer?: { question: string; answer: string };
+  excludeUrls?: string[];
+};
+
+export type StepVideoFinder = (
+  context: StepVideoContext,
+) => Promise<VideoGuideRef | null>;
+
 export type ParsedVideo = {
   provider: "youtube" | "vimeo" | "direct" | "link";
   canonicalUrl: string;

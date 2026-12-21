@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ConvexGate } from "@/components/ConvexGate";
 import type { BranchSelection } from "@/components/openui/context";
 import { RepairBoard } from "@/components/openui/RepairBoard";
+import { extractVideoGuide } from "@/lib/board";
 import { buildBoardProvenance } from "@/lib/sources";
 import { api } from "../../../../convex/_generated/api";
 
@@ -53,6 +54,10 @@ function SessionInner() {
   }
 
   const { session, events } = view;
+  // Legacy sessions predate videoStatus; derive it from their stored board.
+  const videoStatus =
+    session.videoStatus ??
+    (extractVideoGuide(session.openuiMarkup) ? "ready" : "none");
   const provenance = buildBoardProvenance({
     title: session.title,
     manualUrl: session.manualUrl,
@@ -97,6 +102,7 @@ function SessionInner() {
         checkedTools={session.toolsChecked}
         provenance={provenance}
         isGenerating={session.isGenerating}
+        videoStatus={videoStatus}
         onToggleTool={(tool) => {
           void handleToggleTool(tool);
         }}

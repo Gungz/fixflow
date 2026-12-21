@@ -1,5 +1,9 @@
 import type { ScrapeResult, SearchResult } from "./firecrawl";
-import { parseVideoUrl, type VideoGuideRef } from "./videos";
+import {
+  parseVideoUrl,
+  type StepVideoContext,
+  type VideoGuideRef,
+} from "./videos";
 
 export const MONID_RUN_ENDPOINT = "https://api.monid.ai/v1/run";
 
@@ -82,7 +86,9 @@ export type MonidVideoFinderOptions = MonidClientOptions & {
   maxTranscriptAttempts?: number;
 };
 
-export type MonidVideoFinder = (symptom: string) => Promise<VideoGuideRef | null>;
+export type MonidVideoFinder = (
+  context: StepVideoContext | string,
+) => Promise<VideoGuideRef | null>;
 
 const DEFAULT_MAX_CHARS = 8000;
 const DEFAULT_VIDEO_LIMIT = 5;
@@ -135,6 +141,28 @@ const VIDEO_STOP_WORDS = new Set([
   "tutorial",
   "video",
   "youtube",
+  "does",
+  "did",
+  "do",
+  "done",
+  "after",
+  "before",
+  "then",
+  "than",
+  "while",
+  "watch",
+  "see",
+  "look",
+  "check",
+  "checking",
+  "try",
+  "tried",
+  "using",
+  "use",
+  "yes",
+  "no",
+  "ok",
+  "okay",
 ]);
 
 async function runMonid<T>({
@@ -358,9 +386,15 @@ export function createMonidClient({
   };
 }
 
-function tokenizeSymptom(symptom: string): string[] {
-  const errorCode = symptom.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase();
-  return symptom
+function normalizeStepVideoContext(
+  input: StepVideoContext | string,
+): StepVideoContext {
+  return typeof input === "string" ? { symptom: input, question: "" } : input;
+}
+
+function tokenizeText(text: string): string[] {
+  const errorCode = text.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase();
+  return text
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(
@@ -369,6 +403,20 @@ function tokenizeSymptom(symptom: string): string[] {
         token !== errorCode &&
         !VIDEO_STOP_WORDS.has(token),
     );
+}
+
+function tokenizeSymptom(symptom: string): string[] {
+  return tokenizeText(symptom);
+}
+
+function stepQuestionText(context: StepVideoContext): string {
+  return [context.question, context.instruction ?? ""]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function tokenizeStepQuestion(context: StepVideoContext): string[] {
+  return Array.from(new Set(tokenizeText(stepQuestionText(context))));
 }
 
 function tokenMatches(token: string, text: string): boolean {
@@ -388,26 +436,65 @@ function tokenMatches(token: string, text: string): boolean {
   if (token.endsWith("s") && token.length > 3) {
     variants.add(token.slice(0, -1));
   }
+  if (token.endsWith("ly") && token.length > 5) {
+    variants.add(token.slice(0, -2));
+  }
+  if (token.endsWith("ed") && token.length > 4) {
+    variants.add(token.slice(0, -2));
+    if (/(?:ped|ged|ned|ted|med)$/.test(token)) {
+      variants.add(token.slice(0, -3));
+    }
+  }
   return [...variants].some(
     (variant) => variant.length >= 3 && text.includes(variant),
   );
 }
 
-export function buildMonidVideoQuery(symptom: string): string {
-  const clean = symptom.replace(/\s+/g, " ").trim();
-  return `${clean} repair guide`;
+function tokensOverlap(a: string, b: string): boolean {
+  return a === b || a.startsWith(b) || b.startsWith(a);
+}
+
+export function buildMonidVideoQuery(
+  input: StepVideoContext | string,
+): string {
+  const context = normalizeStepVideoContext(input);
+  if (!context.question) {
+    return `${context.symptom.replace(/\s+/g, " ").trim()} repair guide`;
+  }
+  const parts = [
+    context.symptom,
+    context.question,
+    context.instruction ?? "",
+    context.previousAnswer?.question ?? "",
+    context.previousAnswer?.answer ?? "",
+  ]
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return `${parts.join(" ")} repair guide`
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
 }
 
 export function rankMonidVideos(
   videos: MonidYouTubeVideo[],
-  symptom: string,
+  input: StepVideoContext | string,
 ): MonidYouTubeVideo[] {
-  const errorCode = symptom.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase() ?? null;
-  const tokens = tokenizeSymptom(symptom);
+  const context = normalizeStepVideoContext(input);
+  const errorCode =
+    context.symptom.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase() ?? null;
+  const symptomTokens = tokenizeSymptom(context.symptom);
+  const questionTokens = tokenizeStepQuestion(context);
+  const excluded = new Set(
+    (context.excludeUrls ?? []).map(
+      (url) => parseVideoUrl(url)?.canonicalUrl ?? url,
+    ),
+  );
   const scored: Array<{ video: MonidYouTubeVideo; score: number }> = [];
 
   for (const video of videos) {
-    if (!parseVideoUrlForResult(video)) continue;
+    const url = parseVideoUrlForResult(video);
+    if (!url || excluded.has(url)) continue;
     const title = (video.title ?? "").toLowerCase();
     if (/#shorts\b/i.test(title)) continue;
     const duration =
@@ -425,7 +512,10 @@ export function rankMonidVideos(
         score -= 4;
       }
     }
-    for (const token of tokens) {
+    for (const token of questionTokens) {
+      if (tokenMatches(token, haystack)) score += 3;
+    }
+    for (const token of symptomTokens) {
       if (tokenMatches(token, haystack)) score += 2;
     }
     if (/\b(?:fix|repair|how to|troubleshoot|error|reset)\b/.test(title)) {
@@ -443,18 +533,55 @@ export function rankMonidVideos(
 
 export function isTranscriptRelevant(
   transcript: string,
-  symptom: string,
+  input: StepVideoContext | string,
 ): boolean {
   const text = transcript.toLowerCase();
   if (!text.trim()) return false;
-  const errorCode = symptom.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase() ?? null;
+  const context = normalizeStepVideoContext(input);
+  const errorCode =
+    context.symptom.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase() ?? null;
   if (errorCode && !new RegExp(`\\b${errorCode}\\b`, "i").test(text)) {
     return false;
   }
-  const tokens = tokenizeSymptom(symptom);
-  if (tokens.length === 0) return true;
-  const matches = tokens.filter((token) => tokenMatches(token, text)).length;
-  return errorCode ? matches >= 1 : matches >= Math.min(2, tokens.length);
+
+  const symptomTokens = tokenizeSymptom(context.symptom);
+  const questionTokens = tokenizeStepQuestion(context);
+
+  if (questionTokens.length > 0) {
+    const required = Math.min(2, questionTokens.length);
+    const questionMatches = questionTokens.filter((token) =>
+      tokenMatches(token, text),
+    ).length;
+    if (questionMatches < required) return false;
+
+    const specificTokens = questionTokens.filter(
+      (token) =>
+        !symptomTokens.some((symptomToken) =>
+          tokensOverlap(token, symptomToken),
+        ),
+    );
+    if (specificTokens.length > 0) {
+      const specificMatches = specificTokens.filter((token) =>
+        tokenMatches(token, text),
+      ).length;
+      if (specificMatches === 0) return false;
+    }
+  }
+
+  if (symptomTokens.length > 0) {
+    const symptomMatches = symptomTokens.filter((token) =>
+      tokenMatches(token, text),
+    ).length;
+    if (symptomMatches === 0) return false;
+  }
+
+  return true;
+}
+
+function shortQuestion(question: string): string {
+  const clean = question.replace(/\s+/g, " ").trim();
+  if (clean.length <= 80) return clean;
+  return `${clean.slice(0, 79).trimEnd()}…`;
 }
 
 export function createMonidVideoFinder({
@@ -465,12 +592,13 @@ export function createMonidVideoFinder({
 }: MonidVideoFinderOptions): MonidVideoFinder {
   const client = createMonidClient({ apiKey, fetchImpl });
 
-  return async function findVideoGuide(symptom) {
+  return async function findVideoGuide(input) {
+    const context = normalizeStepVideoContext(input);
     const videos = await client.searchYouTube(
-      buildMonidVideoQuery(symptom),
+      buildMonidVideoQuery(context),
       limit,
     );
-    const candidates = rankMonidVideos(videos, symptom).slice(
+    const candidates = rankMonidVideos(videos, context).slice(
       0,
       maxTranscriptAttempts,
     );
@@ -480,13 +608,17 @@ export function createMonidVideoFinder({
       if (!url) continue;
       try {
         const transcript = await client.getYouTubeTranscript(url, "en");
-        if (!isTranscriptRelevant(transcript, symptom)) continue;
+        if (!isTranscriptRelevant(transcript, context)) continue;
         const title = video.title?.trim() || "Video walkthrough";
         const channel = channelName(video);
+        const question = context.question.replace(/\s+/g, " ").trim();
+        const note = question
+          ? `For: “${shortQuestion(question)}” · Transcript verified via Monid${channel ? ` · ${channel}` : ""}.`
+          : `Transcript verified via Monid${channel ? ` · ${channel}` : ""}.`;
         return {
           title: title.slice(0, 120),
           url,
-          note: `Transcript verified via Monid${channel ? ` · ${channel}` : ""}.`,
+          note,
         };
       } catch {
         // Try the next ranked candidate if a transcript is missing or fails.

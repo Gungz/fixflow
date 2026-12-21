@@ -84,6 +84,63 @@ export function canonicalizeBoardMarkup(raw: string): string {
   ].join("\n");
 }
 
+export function extractBranch(markup: string): {
+  question: string;
+  yesLabel: string;
+  noLabel: string;
+  instruction: string;
+} | null {
+  const match = markup.match(
+    /DiagnosticBranch\s*\(\s*("(?:[^"\\]|\\.)*")(?:\s*,\s*("(?:[^"\\]|\\.)*"))?(?:\s*,\s*("(?:[^"\\]|\\.)*"))?(?:\s*,\s*("(?:[^"\\]|\\.)*"))?/,
+  );
+  if (!match) return null;
+  try {
+    const question = JSON.parse(match[1]) as string;
+    const yesLabel = match[2] ? (JSON.parse(match[2]) as string) : "Yes";
+    const noLabel = match[3] ? (JSON.parse(match[3]) as string) : "No";
+    const instruction = match[4] ? (JSON.parse(match[4]) as string) : "";
+    return { question, yesLabel, noLabel, instruction };
+  } catch {
+    return null;
+  }
+}
+
+export function extractBranchQuestion(markup: string): string | null {
+  return extractBranch(markup)?.question ?? null;
+}
+
+const VIDEO_STATEMENT_PATTERN =
+  /^([A-Za-z_]\w*)\s*=\s*VideoGuide\s*\(([^\n]*)\)\s*;?\s*$/gm;
+
+/**
+ * Remove every VideoGuide statement and its root reference. Used when a step
+ * has no verified video so a previous or model-invented video can never leak
+ * into the next question.
+ */
+export function stripVideoGuides(markup: string): string {
+  const removed: string[] = [];
+  let result = markup.replace(
+    VIDEO_STATEMENT_PATTERN,
+    (_full, name: string) => {
+      removed.push(name);
+      return "";
+    },
+  );
+  if (removed.length === 0) return markup;
+
+  const rootMatch = result.match(ROOT_PATTERN);
+  if (rootMatch) {
+    const children = rootMatch[1]
+      .split(",")
+      .map((child) => child.trim())
+      .filter((child) => child.length > 0 && !removed.includes(child))
+      .join(", ");
+    result = result.replace(rootMatch[0], `root = Board([${children}])`);
+  }
+
+  return result.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function extractVideoGuide(markup: string): VideoGuideRef | null {
   const match = markup.match(
     /VideoGuide\s*\(\s*("(?:[^"\\]|\\.)*")\s*,\s*("(?:[^"\\]|\\.)*")(?:\s*,\s*("(?:[^"\\]|\\.)*"))?\s*\)/,

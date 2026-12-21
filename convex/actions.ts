@@ -1,7 +1,11 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { action, type ActionCtx } from "./_generated/server";
+import {
+  action,
+  internalAction,
+  type ActionCtx,
+} from "./_generated/server";
 import { extractVideoGuide } from "../src/lib/board";
 import {
   createFirecrawlScraper,
@@ -14,7 +18,8 @@ import {
 } from "../src/lib/monid";
 import { createNebiusClient } from "../src/lib/nebius";
 import {
-  extractBranchQuestion,
+  applyStepVideo,
+  extractBranch,
   runTurn,
   type HistoryEvent,
   type ScrapedManual,
@@ -24,6 +29,11 @@ import {
   planVerificationRequest,
   type VerificationPlanGenerator,
 } from "../src/lib/verification";
+
+function buildStepVideoFinder() {
+  const monidKey = process.env.MONID_API_KEY ?? "";
+  return monidKey ? createMonidVideoFinder({ apiKey: monidKey }) : undefined;
+}
 
 function buildAdapters() {
   const firecrawlKey = process.env.FIRECRAWL_API_KEY ?? "";
@@ -54,10 +64,6 @@ function buildAdapters() {
     return monid ? monid.searchWeb(query) : [];
   };
 
-  const findVideoGuide = monidKey
-    ? createMonidVideoFinder({ apiKey: monidKey })
-    : undefined;
-
   const nebius = createNebiusClient({
     apiKey: process.env.NEBIUS_API_KEY ?? "",
     model: process.env.NEBIUS_MODEL ?? "",
@@ -67,7 +73,6 @@ function buildAdapters() {
   return {
     scrapeUrl,
     searchSources,
-    findVideoGuide,
     generateBoard: (input: Parameters<typeof nebius.generateBoard>[0]) =>
       nebius.generateBoard(input),
     generateVerificationPlan: (messages: Parameters<typeof nebius.generateVerificationPlan>[0]["messages"]) =>
@@ -186,7 +191,6 @@ export const startDiagnosis = action({
         {
           scrapeUrl: adapters.scrapeUrl,
           searchSources: adapters.searchSources,
-          findVideoGuide: adapters.findVideoGuide,
           generateBoard: adapters.generateBoard,
           verify: async (verifyInput) => {
             const latestUser = [...verifyInput.history]
@@ -206,8 +210,10 @@ export const startDiagnosis = action({
         },
       );
 
+      const branch = extractBranch(result.markup);
+      const hasBranch = Boolean(branch) && !result.safetyBlocked;
       const agentText =
-        extractBranchQuestion(result.markup) ??
+        branch?.question ??
         (result.safetyBlocked
           ? "Hazard detected — contact a licensed technician."
           : "Diagnosis updated.");
@@ -220,7 +226,17 @@ export const startDiagnosis = action({
         manualUrl: result.scrapedUrl,
         manualTitle: result.scrapedTitle,
         manualExcerpt: result.scrapedExcerpt,
+        videoStatus: hasBranch ? "pending" : "none",
+        videoQuestion: hasBranch ? branch?.question : undefined,
       });
+
+      if (hasBranch && branch) {
+        await ctx.scheduler.runAfter(0, internal.actions.resolveStepVideo, {
+          sessionId: args.sessionId,
+          question: branch.question,
+          instruction: branch.instruction || undefined,
+        });
+      }
 
       return {
         markup: result.markup,
@@ -277,17 +293,16 @@ export const submitBranch = action({
       ];
 
       const adapters = buildAdapters();
+      const previousVideo = extractVideoGuide(view.session.openuiMarkup);
       const result = await runTurn(
         {
           symptom: view.session.title,
           safetyLevel: view.session.safetyLevel,
           history,
-          existingVideo: extractVideoGuide(view.session.openuiMarkup),
         },
         {
           scrapeUrl: adapters.scrapeUrl,
           searchSources: adapters.searchSources,
-          findVideoGuide: adapters.findVideoGuide,
           generateBoard: adapters.generateBoard,
           verify: async (verifyInput) => {
             const latestUser = [...verifyInput.history]
@@ -307,8 +322,10 @@ export const submitBranch = action({
         },
       );
 
+      const branch = extractBranch(result.markup);
+      const hasBranch = Boolean(branch) && !result.safetyBlocked;
       const agentText =
-        extractBranchQuestion(result.markup) ??
+        branch?.question ??
         (result.safetyBlocked
           ? "Hazard detected — contact a licensed technician."
           : "Diagnosis updated.");
@@ -321,7 +338,20 @@ export const submitBranch = action({
         manualUrl: result.scrapedUrl,
         manualTitle: result.scrapedTitle,
         manualExcerpt: result.scrapedExcerpt,
+        videoStatus: hasBranch ? "pending" : "none",
+        videoQuestion: hasBranch ? branch?.question : undefined,
       });
+
+      if (hasBranch && branch) {
+        await ctx.scheduler.runAfter(0, internal.actions.resolveStepVideo, {
+          sessionId: args.sessionId,
+          question: branch.question,
+          instruction: branch.instruction || undefined,
+          previousQuestion: args.question,
+          previousAnswer: args.answer,
+          excludeVideoUrl: previousVideo?.url,
+        });
+      }
 
       return {
         markup: result.markup,
@@ -335,5 +365,79 @@ export const submitBranch = action({
       });
       throw error;
     }
+  },
+});
+
+export const resolveStepVideo = internalAction({
+  args: {
+    sessionId: v.id("sessions"),
+    question: v.string(),
+    instruction: v.optional(v.string()),
+    previousQuestion: v.optional(v.string()),
+    previousAnswer: v.optional(v.string()),
+    excludeVideoUrl: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const view = await ctx.runQuery(internal.sessions.getForAction, {
+      sessionId: args.sessionId,
+    });
+    if (!view) return null;
+    const { session } = view;
+    if (
+      session.videoStatus !== "pending" ||
+      session.videoQuestion !== args.question
+    ) {
+      return null;
+    }
+
+    const expectedStepIndex = session.currentStepIndex;
+    const baseMarkup = session.openuiMarkup;
+    const finish = async (video: Parameters<typeof applyStepVideo>[1]) => {
+      const markup = applyStepVideo(baseMarkup, video);
+      await ctx.runMutation(internal.sessions.completeStepVideo, {
+        sessionId: args.sessionId,
+        question: args.question,
+        expectedStepIndex,
+        markup,
+        videoStatus: video ? "ready" : "none",
+      });
+    };
+
+    const branch = extractBranch(baseMarkup);
+    if (session.safetyLevel === "call_pro" || !branch) {
+      await finish(null);
+      return null;
+    }
+
+    const finder = buildStepVideoFinder();
+    if (!finder) {
+      await finish(null);
+      return null;
+    }
+
+    try {
+      const video = await finder({
+        symptom: session.title,
+        question: args.question,
+        instruction: args.instruction,
+        ...(args.previousQuestion && args.previousAnswer
+          ? {
+              previousAnswer: {
+                question: args.previousQuestion,
+                answer: args.previousAnswer,
+              },
+            }
+          : {}),
+        ...(args.excludeVideoUrl
+          ? { excludeUrls: [args.excludeVideoUrl] }
+          : {}),
+      });
+      await finish(video);
+    } catch {
+      await finish(null);
+    }
+
+    return null;
   },
 });

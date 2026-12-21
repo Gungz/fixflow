@@ -118,12 +118,12 @@ describe("OpenUI FixFlow component registry (T2)", () => {
     });
     expect(yesButton).toBeDisabled();
     expect(noButton).toBeDisabled();
-    expect(screen.getByText("Updating repair board…")).toBeInTheDocument();
+    expect(screen.getByText("Preparing next step…")).toBeInTheDocument();
 
     finish?.();
     await waitFor(() => expect(yesButton).not.toBeDisabled());
     expect(
-      screen.queryByText("Updating repair board…"),
+      screen.queryByText("Preparing next step…"),
     ).not.toBeInTheDocument();
   });
 

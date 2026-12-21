@@ -1,7 +1,7 @@
 "use client";
 
 import { defineComponent } from "@openuidev/react-lang";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { z } from "zod";
 import { useBoardActions, type BranchSelection } from "./context";
 import { SourceFooter } from "./SourceFooter";
@@ -10,11 +10,13 @@ export function DiagnosticBranchView({
   question,
   yesLabel = "Yes",
   noLabel = "No",
+  instruction = "",
   onBranch,
 }: {
   question: string;
   yesLabel?: string;
   noLabel?: string;
+  instruction?: string;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
 }) {
   const actions = useBoardActions();
@@ -22,6 +24,15 @@ export function DiagnosticBranchView({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = submitting || Boolean(actions?.isGenerating);
+  const headingId = useId();
+  const guideId = useId();
+  const helperId = useId();
+  const hasInstruction = instruction.trim().length > 0;
+  const describedBy = [hasInstruction ? guideId : null, helperId]
+    .filter(Boolean)
+    .join(" ");
+  const showVideoLink =
+    actions?.videoStatus === "ready" || actions?.videoStatus === "pending";
 
   async function handleAnswer(answer: string) {
     if (busy || !branch) return;
@@ -39,15 +50,26 @@ export function DiagnosticBranchView({
   return (
     <section
       className="ff-branch"
-      aria-label="Diagnostic question"
+      aria-labelledby={headingId}
+      aria-describedby={describedBy}
       aria-busy={busy}
     >
-      <h2>{question}</h2>
+      <p className="ff-branch-kicker">Step Question</p>
+      <h2 id={headingId} data-ff-question-heading tabIndex={-1}>
+        {question}
+      </h2>
+      {hasInstruction ? (
+        <div className="ff-branch-guide" id={guideId}>
+          <h3 className="ff-branch-guide-label">How to Check</h3>
+          <p>{instruction.trim()}</p>
+        </div>
+      ) : null}
       <div className="ff-branch-buttons">
         <button
           type="button"
           style={{ minHeight: 48 }}
           disabled={busy}
+          aria-describedby={describedBy}
           onClick={() => {
             void handleAnswer(yesLabel);
           }}
@@ -58,6 +80,7 @@ export function DiagnosticBranchView({
           type="button"
           style={{ minHeight: 48 }}
           disabled={busy}
+          aria-describedby={describedBy}
           onClick={() => {
             void handleAnswer(noLabel);
           }}
@@ -65,10 +88,20 @@ export function DiagnosticBranchView({
           {noLabel}
         </button>
       </div>
+      <p className="ff-branch-helper" id={helperId}>
+        Choose the answer that matches what you see.
+      </p>
+      {showVideoLink ? (
+        <p className="ff-branch-video-link-row">
+          <a className="ff-branch-video-link" href="#ff-step-video">
+            Watch how to check this <span aria-hidden="true">↓</span>
+          </a>
+        </p>
+      ) : null}
       {busy ? (
         <p className="ff-branch-working" role="status" aria-live="polite">
           <span className="ff-spinner" aria-hidden="true" />
-          Updating repair board…
+          Preparing next step…
         </p>
       ) : null}
       {error ? (
@@ -84,17 +117,19 @@ export function DiagnosticBranchView({
 export const DiagnosticBranch = defineComponent({
   name: "DiagnosticBranch",
   description:
-    "One yes/no question with two thumb-friendly buttons. Ask at most one DiagnosticBranch per turn.",
+    "One yes/no question with a how-to-check instruction and two thumb-friendly outcome buttons. Always include the instruction fourth argument. Ask at most one DiagnosticBranch per turn.",
   props: z.object({
     question: z.string(),
     yesLabel: z.string().optional(),
     noLabel: z.string().optional(),
+    instruction: z.string().optional(),
   }),
   component: ({ props }) => (
     <DiagnosticBranchView
       question={props.question}
       yesLabel={props.yesLabel}
       noLabel={props.noLabel}
+      instruction={props.instruction}
     />
   ),
 });

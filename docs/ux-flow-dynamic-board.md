@@ -1,0 +1,279 @@
+# FixFlow UX Flow — Question Guidance + Dynamic Step Video
+
+**Status:** Implemented. Deterministic Playwright coverage lives in `e2e/guided-board.spec.ts` (`npm run test:e2e`); opt-in live smoke is `npm run test:e2e:live`.
+**Skills applied:** `openui` (component-library + openui-lang contracts), `web-design-guidelines` (accessibility, focus, async states, content handling, copy).
+
+## 1. Problem
+
+Today the board asks a question, but does not tell the user **what to check** to answer it. The video guide is also not tied to the question, and it does not change after a branch answer.
+
+### What the live flow does today (E2E baseline)
+
+Playwright run against `https://fixflow-teal.vercel.app` at a 390×844 mobile viewport, creating a fresh lamp session:
+
+- **Initial board**
+  - Question: “Does the lamp flicker when plugged into a different outlet?”
+  - No “how to check” instruction — only the question and `Yes` / `No` buttons.
+  - Video: “How to Fix Flickering Lights in Your House | Ask This Old House” (Monid transcript-verified, but generic to flickering lights — not tied to the outlet question).
+- **After tapping `Yes`**
+  - Busy state worked: buttons disabled, “Updating repair board…” shown.
+  - Next question: “After firmly reseating the bulb, does the flicker stop?”
+  - Video iframe stayed identical (`-qYonWEwPko`) — the same generic video persisted into the next step.
+
+Code causes:
+- `DiagnosticBranch` has no instruction prop.
+- `convex/actions.ts` passes `existingVideo` into follow-up branch turns.
+- `src/lib/orchestrator.ts` only discovers video on the first turn and reuses the existing video afterward.
+
+## 2. Goals
+
+1. Every question tells the user **how to check** before they answer.
+2. The video guide clearly belongs to the **current question**.
+3. After a branch answer, the next board gets a **new step video** based on the answer path — not the old video.
+4. If no relevant video is verified, show **no stale/unrelated video**.
+5. Keep the flow safe, accessible, and compatible with stored OpenUI markup.
+
+## 3. Target flow
+
+```mermaid
+flowchart TD
+  A[Landing: describe symptom] --> B[Generating board]
+  B --> C[Board turn N]
+  C --> D[SafetyBanner]
+  D --> E[Question card:<br/>question + How to Check instruction + answer buttons]
+  E --> F[Tools / Timer / Receipt if needed]
+  F --> G[Video card for this question<br/>or pending skeleton]
+  G --> H{User answers Yes/No}
+  H --> I[Buttons lock + 'Preparing next step…']
+  I --> J{Safety escalation?}
+  J -- yes --> K[SafetyBanner call_pro only<br/>no question, no video]
+  J -- no --> L[Generate next question + instruction]
+  L --> M[Resolve new step video from<br/>symptom + next question + answer path]
+  M --> C
+```
+
+### Turn lifecycle
+
+| State | User sees | Video slot |
+| --- | --- | --- |
+| Generating first board | Status: “Building your diagnostic board…” | — |
+| Question ready | Safety banner, question card with **How to Check**, tools/timer/receipt, answer buttons | Step video for this question, or pending skeleton |
+| Answering | Tapped button locks; both buttons disabled; status “Preparing next step…” | Existing video remains until board changes |
+| Next board ready | New question + new **How to Check** instruction; focus moves to new question | New step video; previous video is gone |
+| Video still resolving | Board already usable | Skeleton: “Finding a video for this question…” |
+| No verified step video | Board remains complete and useful | Card omitted (no generic/stale fallback) |
+| Safety stop | `call_pro` safety banner only | No video, no DIY question |
+| Error | Inline `role="alert"` message with retry | Existing board stays visible |
+
+## 4. Board anatomy
+
+### Question card (`DiagnosticBranch`)
+
+```text
+┌─────────────────────────────────────────────┐
+│ STEP QUESTION                               │
+│ Does the lamp flicker when plugged into     │
+│ a different outlet?                         │
+│                                             │
+│ HOW TO CHECK                                │
+│ Plug a working lamp into the same outlet.   │
+│ If it also flickers, the outlet is the      │
+│ likely cause. Keep the lamp unplugged while │
+│ moving it.                                  │
+│                                             │
+│ [ Yes — still flickers ]  [ No — steady ]   │
+│ Choose the answer that matches what you see.│
+│ Watch how to check this ↓                   │
+└─────────────────────────────────────────────┘
+```
+
+Rules:
+- `question` is an `<h2>` and the card’s accessible name.
+- `instruction` is always visible for new boards, labeled **How to Check**, linked to the buttons with `aria-describedby`.
+- `yesLabel` / `noLabel` should describe the observable outcome, not just “Yes” / “No” when possible.
+- Helper line under buttons: “Choose the answer that matches what you see.”
+- “Watch how to check this ↓” is a same-page anchor to the video card when a video exists.
+- Busy state: buttons disabled, spinner + `role="status"` text “Preparing next step…”.
+- Error state: inline `role="alert"` “Couldn’t update the board. Try again.” with buttons re-enabled.
+
+### Video card (`VideoGuide`)
+
+```text
+┌─────────────────────────────────────────────┐
+│ VIDEO FOR THIS QUESTION                     │
+│ How to check if an outlet is causing        │
+│ flickering lights                           │
+│ For: “Does the lamp flicker when plugged    │
+│ into a different outlet?” · Transcript      │
+│ verified via Monid · This Old House         │
+│                                             │
+│ [ embedded video ]                          │
+│ YouTube                         Open video ↗│
+└─────────────────────────────────────────────┘
+```
+
+Rules:
+- Kicker changes from “Video guide” to **Video for This Question**.
+- Note explains why it matches: `For: “<question>” · Transcript verified via Monid · <channel>`.
+- Pending state (if background enrichment is used): skeleton card with `role="status"` “Finding a video for this question…”.
+- No verified step video: omit the card entirely. Never show the previous step’s video or an unrelated generic video.
+- Keep the accessible new-tab hint on “Open video”.
+
+### Canonical board order
+
+Keep the existing order for compatibility with stored boards:
+
+`SafetyBanner → DiagnosticBranch → ToolsChecklist → StepTimer → VerifyReceipt → VideoGuide`
+
+The question card’s “Watch how to check this ↓” link bridges the gap to the video card without moving components. If user testing shows the video is missed, a later phase can move `VideoGuide` directly under `DiagnosticBranch`.
+
+## 5. Dynamic step video behavior
+
+### Resolution per turn
+
+1. Generate the board markup with the current question + instruction.
+2. Extract the current branch question and instruction from the generated markup.
+3. Build a step-aware query from:
+   - original symptom
+   - current question
+   - current instruction keywords
+   - previous question + user answer path
+4. Search YouTube through Monid (max 5 candidates), rank candidates, read up to 2 transcripts.
+5. Require transcript relevance:
+   - error code in symptom must appear in transcript
+   - meaningful question/instruction tokens must match the transcript (at least 2, or 1 if only one meaningful token)
+   - symptom tokens also contribute
+6. Inject the verified `VideoGuide` with note:
+   `For: “<short question>” · Transcript verified via Monid · <channel>`
+7. If nothing passes, inject no `VideoGuide`.
+
+### Branch turns
+
+- **Do not pass `existingVideo` into branch turns.**
+- Every branch answer starts a new step-video lookup for the next question.
+- If the next board has no question (e.g. resolution/receipt-only), omit step video unless a final verified repair video is explicitly relevant.
+- Safety `call_pro` boards skip video lookup entirely.
+
+### Example: lamp flow
+
+**Turn 1**
+- Question: “Does the lamp flicker when plugged into a different outlet?”
+- Instruction: “Plug a working lamp into the same outlet. If it also flickers, the outlet is the likely cause. Keep the lamp unplugged while moving it.”
+- Video query: `My lamp flickers when I switch it on · Does the lamp flicker when plugged into a different outlet? repair guide`
+- Verified video: a walkthrough that mentions checking another outlet/lamp.
+
+**User taps `Yes — still flickers`**
+
+**Turn 2**
+- Question: “After firmly reseating the bulb, does the flicker stop?”
+- Instruction: “Switch off the lamp, let the bulb cool, then reseat it firmly. Turn it back on and watch for 30 seconds.”
+- Video query: `My lamp flickers when I switch it on · After firmly reseating the bulb, does the flicker stop? · Yes: outlet test repair guide`
+- Verified video: a walkthrough that mentions reseating/replacing the bulb — **different URL/title from Turn 1**.
+
+### Latency: recommended two-phase enrichment
+
+To avoid making the user wait for Monid before seeing the next question:
+
+1. Save the generated board immediately (question + instruction).
+2. Render a video pending skeleton at the end of the board.
+3. Run video lookup in a background Convex action; patch the session markup with the verified `VideoGuide` when ready.
+4. If no video passes, clear pending state and remove the skeleton.
+
+MVP alternative: keep lookup synchronous inside the turn and change busy copy to “Preparing next step…”. If we do this, the board appears later but the implementation is simpler. Recommended UX is two-phase enrichment.
+
+### Rate limits and caching
+
+- Monid free tier: 50/hour, 200/day shared across endpoints.
+- One lookup per generated step, max 2 transcript attempts.
+- Persist the resolved video in the session board markup so reloads do not re-query.
+- Do not search when the board is `call_pro` or has no `DiagnosticBranch`.
+
+## 6. Component and data contract changes (design)
+
+### OpenUI component library (backward compatible)
+
+`DiagnosticBranch` adds an optional **last** positional prop:
+
+```text
+DiagnosticBranch(question, yesLabel, noLabel, instruction)
+```
+
+- `instruction` is optional in the schema with default empty string so stored 3-arg boards still render.
+- `VideoGuide(title, url, note)` schema stays unchanged; the UI and backend compose the new labels/note.
+- Update `buildFallbackMarkup()` to include an instruction so fallback boards also teach the user what to check.
+- Update `FIXFLOW_SYSTEM_PROMPT`:
+  - every `DiagnosticBranch` must include a short, safe, observable `instruction`
+  - labels should state outcomes when natural
+  - instruction must never tell the user to open mains/outdoor/gas equipment
+  - no `DiagnosticBranch` on `call_pro`
+
+### Orchestrator / video adapter
+
+Replace `findVideoGuide(symptom)` with step-aware context:
+
+```ts
+type StepVideoContext = {
+  symptom: string;
+  question: string;
+  instruction?: string;
+  previousAnswer?: { question: string; answer: string };
+  history: HistoryEvent[];
+};
+
+findVideoGuide?: (context: StepVideoContext) => Promise<VideoGuideRef | null>;
+```
+
+- `extractBranch()` also returns `instruction`.
+- `runTurn()` resolves video **after** the new board question/instruction is known, not only on the first turn.
+- `submitBranch` passes the previous branch question/answer path; it no longer passes `existingVideo`.
+- `stripUnverifiedVideos` continues to prevent model-invented video URLs.
+
+### Session (only if two-phase enrichment is chosen)
+
+Optional fields:
+- `videoStatus?: "pending" | "ready" | "none"`
+- `videoQuestion?: string` (to ignore stale background results if the user answers again quickly)
+
+## 7. Accessibility and interaction requirements
+
+- Question card uses `aria-labelledby` for the question heading and `aria-describedby` for the instruction + helper text.
+- On branch answer completion, move keyboard focus to the new question heading (`tabIndex={-1}`) or announce “Next step ready: <question>” via a polite live region. Do not steal focus on initial page load.
+- Busy state uses `aria-busy` + `role="status"` and disables both branch buttons.
+- Video pending state uses `role="status"`; resolved video is not announced noisily.
+- Keep 48px minimum touch targets and existing `:focus-visible` styling.
+- Video iframe title includes the video title; direct video has `aria-label`; external links include “(opens in new tab)”.
+- Honor `prefers-reduced-motion` for spinner/skeleton.
+- Use Title Case headings/buttons: “How to Check”, “Video for This Question”, “Preparing Next Step…”, “Finding a Video for This Question…”.
+- Long question/instruction/note text wraps with `overflow-wrap: anywhere` and `text-wrap: pretty`.
+
+## 8. E2E test plan (Playwright)
+
+Run against a deterministic local test stack (mocked Convex actions/LLM/Monid) for CI, plus optional live smoke.
+
+1. **Question guidance is visible**
+   - Submit a symptom; expect a question heading, a **How to Check** block with non-empty instruction, and outcome-specific answer buttons.
+   - Assert buttons have `aria-describedby` referencing the instruction.
+2. **Branch answer changes question and video**
+   - Capture iframe `src` + video title on turn 1.
+   - Tap an answer; assert both buttons disabled + “Preparing next step…” status while pending.
+   - Wait for turn 2; assert new question text, new instruction text, and a different video URL/title.
+   - Assert old iframe `src` is not present.
+3. **No stale video fallback**
+   - Mock step-video lookup returning `null` on turn 2.
+   - Assert turn 2 still renders question + instruction, and no `VideoGuide` card/iframe from turn 1 remains.
+4. **Video pending state** (if two-phase)
+   - Assert question is visible before video resolves; pending skeleton/status visible; then skeleton disappears into either a video card or nothing.
+5. **Safety stop**
+   - Submit a hazard symptom; assert `call_pro` banner, no `DiagnosticBranch`, no instruction, no video lookup/card.
+6. **Reload persistence**
+   - After a branch answer, reload `/s/<slug>`; assert same question, instruction, and video remain; checked tools still persist.
+7. **Keyboard + focus**
+   - Tab to branch buttons, activate with Enter/Space; assert focus moves to the new question heading and busy status is announced.
+8. **Branch failure recovery**
+   - Force branch action failure; assert inline `role="alert"`, buttons re-enabled, previous question/video intact.
+
+## 9. Decisions to confirm before building
+
+1. **Video placement:** keep `VideoGuide` last with the “Watch how to check this ↓” anchor (recommended for compatibility), or move it directly under the question card.
+2. **No-video fallback:** omit the video card (recommended), or show a generic symptom overview labeled “General Overview”.
+3. **Video latency:** two-phase background enrichment with skeleton (recommended), or synchronous lookup inside the turn.

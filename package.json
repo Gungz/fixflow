@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:live": "E2E_LIVE=1 playwright test e2e/live.spec.ts",
     "test:worker": "uv run --project worker pytest worker/tests",
     "smoke:worker": "node --env-file-if-exists=.env.local scripts/smoke.mjs worker",
     "smoke:web": "node --env-file-if-exists=.env.local scripts/smoke.mjs web",

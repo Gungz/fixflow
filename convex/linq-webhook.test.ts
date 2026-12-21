@@ -87,6 +87,7 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     vi.stubEnv("NEBIUS_BASE_URL", "https://api.tokenfactory.nebius.com/v1/");
     vi.stubEnv("NEBIUS_MODEL", "test-model");
     vi.stubEnv("FIRECRAWL_API_KEY", "test-firecrawl-key");
+    vi.stubEnv("MONID_API_KEY", "");
     vi.stubEnv("LUXOR_WORKER_URL", "");
   });
 
@@ -154,7 +155,8 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     expect(view?.session.openuiMarkup).toContain(
       'branch = DiagnosticBranch("Did the light turn on?", "Yes", "No")',
     );
-    expect(view?.session.openuiMarkup).toContain("VideoGuide(");
+    expect(view?.session.openuiMarkup).not.toContain("VideoGuide(");
+    expect(view?.session.videoStatus).toBe("pending");
     expect(view?.events.map((event) => `${event.role}:${event.channel}`)).toEqual([
       "user:linq",
       "agent:linq",
@@ -239,7 +241,8 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     expect(view?.session.openuiMarkup).toContain(
       'branch = DiagnosticBranch("Did the light turn on?", "Yes", "No")',
     );
-    expect(view?.session.openuiMarkup).toContain("VideoGuide(");
+    expect(view?.session.openuiMarkup).not.toContain("VideoGuide(");
+    expect(view?.session.videoStatus).toBe("pending");
     expect(view?.session.currentStepIndex).toBe(1);
     expect(view?.events.map((event) => event.role)).toEqual([
       "user",

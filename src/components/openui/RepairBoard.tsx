@@ -3,11 +3,12 @@
 import type { OpenUIError } from "@openuidev/lang-core";
 import { Renderer } from "@openuidev/react-lang";
 import { useEffect, useRef, useState } from "react";
-import { canonicalizeBoardMarkup } from "@/lib/board";
+import { canonicalizeBoardMarkup, extractBranch } from "@/lib/board";
 import type { BoardProvenance } from "@/lib/sources";
 import {
   BoardActionsProvider,
   type BranchSelection,
+  type VideoStatus,
 } from "./context";
 import { fixflowLibrary } from "./registry";
 
@@ -19,6 +20,7 @@ export type RepairBoardProps = {
   provenance?: BoardProvenance;
   isStreaming?: boolean;
   isGenerating?: boolean;
+  videoStatus?: VideoStatus;
 };
 
 function BoardRenderer({
@@ -71,7 +73,32 @@ export function RepairBoard({
   provenance,
   isStreaming = false,
   isGenerating = false,
+  videoStatus = "none",
 }: RepairBoardProps) {
+  const previousQuestionRef = useRef<string | null>(null);
+  const shouldFocusQuestionRef = useRef(false);
+
+  const canonicalMarkup = markup.trim() ? canonicalizeBoardMarkup(markup) : "";
+  const currentQuestion = extractBranch(canonicalMarkup)?.question ?? null;
+
+  useEffect(() => {
+    const previousQuestion = previousQuestionRef.current;
+    previousQuestionRef.current = currentQuestion;
+
+    if (
+      !shouldFocusQuestionRef.current ||
+      currentQuestion === null ||
+      currentQuestion === previousQuestion
+    ) {
+      return;
+    }
+    shouldFocusQuestionRef.current = false;
+    const heading = document.querySelector<HTMLElement>(
+      "[data-ff-question-heading]",
+    );
+    heading?.focus();
+  }, [canonicalMarkup, currentQuestion]);
+
   if (!markup.trim()) {
     return (
       <div
@@ -85,16 +112,26 @@ export function RepairBoard({
     );
   }
 
-  const canonicalMarkup = canonicalizeBoardMarkup(markup);
+  async function handleBranch(selection: BranchSelection) {
+    if (!onBranch) return;
+    shouldFocusQuestionRef.current = true;
+    try {
+      await onBranch(selection);
+    } catch (error) {
+      shouldFocusQuestionRef.current = false;
+      throw error;
+    }
+  }
 
   return (
     <BoardActionsProvider
       value={{
         checkedTools,
         onToggleTool,
-        onBranch,
+        onBranch: onBranch ? handleBranch : undefined,
         provenance,
         isGenerating,
+        videoStatus,
       }}
     >
       <BoardRenderer markup={canonicalMarkup} isStreaming={isStreaming} />

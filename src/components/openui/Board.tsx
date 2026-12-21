@@ -2,12 +2,14 @@
 
 import { defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
+import { useBoardActions } from "./context";
 import { DiagnosticBranch } from "./DiagnosticBranch";
 import { SafetyBanner } from "./SafetyBanner";
 import { StepTimer } from "./StepTimer";
 import { ToolsChecklist } from "./ToolsChecklist";
 import { VerifyReceipt } from "./VerifyReceipt";
 import { VideoGuide } from "./VideoGuide";
+import { VideoPendingCard } from "./VideoPending";
 
 export const Board = defineComponent({
   name: "Board",
@@ -25,7 +27,13 @@ export const Board = defineComponent({
       ]),
     ),
   }),
-  component: ({ props, renderNode }) => (
-    <div className="fixflow-board">{renderNode(props.children)}</div>
-  ),
+  component: function BoardComponent({ props, renderNode }) {
+    const actions = useBoardActions();
+    return (
+      <div className="fixflow-board">
+        {renderNode(props.children)}
+        {actions?.videoStatus === "pending" ? <VideoPendingCard /> : null}
+      </div>
+    );
+  },
 });

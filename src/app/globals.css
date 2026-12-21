@@ -280,6 +280,68 @@ input {
   overflow-wrap: anywhere;
 }
 
+.ff-branch h2:focus-visible {
+  outline: 3px solid var(--ff-accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.ff-branch-kicker {
+  margin: 0 0 4px;
+  color: var(--ff-accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ff-branch-guide {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid #c7e7e1;
+  border-radius: 12px;
+  background: #f0faf8;
+}
+
+.ff-branch-guide-label {
+  margin: 0 0 4px;
+  color: #0f5f59;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ff-branch-guide p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ff-branch-helper {
+  margin: 8px 0 0;
+  color: var(--ff-muted);
+  font-size: 0.86rem;
+}
+
+.ff-branch-video-link-row {
+  margin: 10px 0 0;
+}
+
+.ff-branch-video-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--ff-accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.ff-branch-video-link:hover {
+  text-decoration: underline;
+}
+
 .ff-branch-buttons {
   display: flex;
   gap: 12px;
@@ -334,7 +396,8 @@ input {
     scroll-behavior: auto !important;
   }
 
-  .ff-spinner {
+  .ff-spinner,
+  .ff-video-skeleton {
     animation: none;
   }
 
@@ -624,6 +687,52 @@ a.ff-source-chip:hover {
   margin: 0;
   color: var(--ff-muted);
   font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.ff-video-pending-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ff-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.ff-video-skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 37%, #e2e8f0 63%);
+  background-size: 400% 100%;
+  animation: ff-skeleton 1.4s ease infinite;
+}
+
+.ff-video-skeleton-title {
+  width: 62%;
+  height: 20px;
+  margin: 2px 0 10px;
+}
+
+.ff-video-skeleton-line {
+  width: 88%;
+  height: 14px;
+  margin-bottom: 12px;
+}
+
+.ff-video-skeleton-frame {
+  margin-bottom: 12px;
+  background: linear-gradient(90deg, #cbd5e1 25%, #e2e8f0 37%, #cbd5e1 63%);
+  background-size: 400% 100%;
+  animation: ff-skeleton 1.4s ease infinite;
+}
+
+@keyframes ff-skeleton {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
 }
 
 .ff-video-frame {

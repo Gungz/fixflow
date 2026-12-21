@@ -179,6 +179,10 @@ export const completeTurn = internalMutation({
     manualUrl: v.optional(v.string()),
     manualTitle: v.optional(v.string()),
     manualExcerpt: v.optional(v.string()),
+    videoStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("ready"), v.literal("none")),
+    ),
+    videoQuestion: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
@@ -192,6 +196,8 @@ export const completeTurn = internalMutation({
       openuiMarkup: args.markup,
       currentStepIndex,
       isGenerating: false,
+      ...(args.videoStatus ? { videoStatus: args.videoStatus } : {}),
+      ...(args.videoQuestion ? { videoQuestion: args.videoQuestion } : {}),
       ...(args.manualUrl ? { manualUrl: args.manualUrl } : {}),
       ...(args.manualTitle ? { manualTitle: args.manualTitle } : {}),
       ...(args.manualExcerpt ? { manualExcerpt: args.manualExcerpt } : {}),
@@ -204,6 +210,34 @@ export const completeTurn = internalMutation({
       text: args.agentText,
       createdAt: Date.now(),
     });
+  },
+});
+
+export const completeStepVideo = internalMutation({
+  args: {
+    sessionId: v.id("sessions"),
+    question: v.string(),
+    expectedStepIndex: v.number(),
+    markup: v.string(),
+    videoStatus: v.union(v.literal("ready"), v.literal("none")),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const session = await ctx.db.get(args.sessionId);
+    if (!session) return false;
+    // Ignore stale background lookups if the user already moved to a new step.
+    if (
+      session.videoStatus !== "pending" ||
+      session.videoQuestion !== args.question ||
+      session.currentStepIndex !== args.expectedStepIndex
+    ) {
+      return false;
+    }
+    await ctx.db.patch(args.sessionId, {
+      openuiMarkup: args.markup,
+      videoStatus: args.videoStatus,
+    });
+    return true;
   },
 });
 

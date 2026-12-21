@@ -56,7 +56,7 @@ describe("SourceFooter", () => {
     expect(screen.getByText("FixFlow safety rules")).toBeInTheDocument();
   });
 
-  it("links a step to the scraped manual and lists sandbox + AI provenance", () => {
+  it("links a step to the scraped manual and lists verification + AI provenance", () => {
     render(
       <SourceFooter
         role="step"
@@ -64,12 +64,12 @@ describe("SourceFooter", () => {
           manual: {
             url: "https://example.com/manual",
             title: "Daikin Manual",
+            excerpt: "E4 Actuation of low pressure switch",
           },
           verification: {
             sandboxId: "sbx_real_1234567890",
             label: "Error code E4",
           },
-          modelLabel: "Nebius AI",
         }}
       />,
     );
@@ -78,22 +78,39 @@ describe("SourceFooter", () => {
       name: /daikin manual/i,
     });
     expect(manualLink).toHaveAttribute("href", "https://example.com/manual");
-    expect(screen.getByText("Luxor Sandbox")).toBeInTheDocument();
+    expect(manualLink).toHaveAttribute(
+      "title",
+      expect.stringContaining("E4 Actuation of low pressure switch"),
+    );
+    expect(screen.getByText("FixFlow verification")).toBeInTheDocument();
     expect(screen.getByText("verified Error code E4")).toBeInTheDocument();
-    expect(screen.getByText("Nebius AI")).toBeInTheDocument();
+    expect(screen.getByText("AI guidance")).toBeInTheDocument();
+    expect(screen.queryByText(/Luxor/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nebius/i)).not.toBeInTheDocument();
   });
 
-  it("shows a compact sandbox id on receipt cards", () => {
+  it("shows a compact verification id and dynamic source excerpt on receipt cards", () => {
     render(
       <SourceFooter
         role="receipt"
         provenance={{
+          manual: {
+            url: "https://example.com/manual",
+            title: "Daikin Manual",
+            excerpt: "E4 Actuation of low pressure switch",
+          },
           verification: { sandboxId: "sbx_real_1234567890" },
         }}
       />,
     );
 
-    expect(screen.getByText("Luxor Sandbox")).toBeInTheDocument();
+    expect(screen.getByText("FixFlow verification")).toBeInTheDocument();
     expect(screen.getByText("sbx_real…7890")).toBeInTheDocument();
+    expect(
+      screen.getByText(/E4 Actuation of low pressure switch/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /daikin manual/i }),
+    ).toHaveAttribute("href", "https://example.com/manual");
   });
 });

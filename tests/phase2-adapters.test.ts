@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   FIRECRAWL_SCRAPE_ENDPOINT,
+  FIRECRAWL_SEARCH_ENDPOINT,
   createFirecrawlScraper,
+  createFirecrawlSearcher,
 } from "@/lib/firecrawl";
 import { createNebiusClient } from "@/lib/nebius";
 
@@ -105,6 +107,96 @@ describe("Phase 2 — Firecrawl adapter (T7)", () => {
     const result = await scrape("https://example.com");
     expect(result.markdown).toHaveLength(50);
   });
+
+  it("searches repair sources via Firecrawl v2 and parses web results", async () => {
+    const fetchImpl = fakeFetch(async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            web: [
+              {
+                url: "https://example.com/service-manual.pdf",
+                title: "Service Manual",
+                description: "E4 troubleshooting table",
+              },
+              {
+                url: "https://example.com/service-manual.pdf",
+                title: "Duplicate",
+              },
+              {
+                url: "https://example.com/error-codes",
+                title: "Error codes",
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const search = createFirecrawlSearcher({
+      apiKey: "test-firecrawl-key",
+      limit: 2,
+      fetchImpl,
+    });
+
+    const results = await search("Daikin AC blinking E4 error code", {
+      categories: ["pdf"],
+    });
+
+    const mock = vi.mocked(fetchImpl);
+    expect(mock).toHaveBeenCalledTimes(1);
+    const [url, init] = mock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(FIRECRAWL_SEARCH_ENDPOINT);
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      "Bearer test-firecrawl-key",
+    );
+    expect(JSON.parse(String(init.body))).toEqual({
+      query: "Daikin AC blinking E4 error code",
+      limit: 2,
+      sources: ["web"],
+      categories: ["pdf"],
+    });
+    expect(results).toEqual([
+      {
+        url: "https://example.com/service-manual.pdf",
+        title: "Service Manual",
+        description: "E4 troubleshooting table",
+      },
+      {
+        url: "https://example.com/error-codes",
+        title: "Error codes",
+      },
+    ]);
+  });
+
+  it("surfaces Firecrawl search failures clearly", async () => {
+    const noKey = createFirecrawlSearcher({
+      apiKey: "",
+      fetchImpl: fakeFetch(async () => new Response("{}")),
+    });
+    await expect(noKey("Daikin E4")).rejects.toThrow(/FIRECRAWL_API_KEY/);
+
+    const failed = createFirecrawlSearcher({
+      apiKey: "test-key",
+      fetchImpl: fakeFetch(async () => new Response("down", { status: 502 })),
+    });
+    await expect(failed("Daikin E4")).rejects.toThrow(
+      /Firecrawl search failed \(502\)/,
+    );
+
+    const rejected = createFirecrawlSearcher({
+      apiKey: "test-key",
+      fetchImpl: fakeFetch(async () =>
+        new Response(
+          JSON.stringify({ success: false, error: "rate limited" }),
+          { status: 200 },
+        ),
+      ),
+    });
+    await expect(rejected("Daikin E4")).rejects.toThrow(/rate limited/);
+  });
 });
 
 describe("Phase 2 — Nebius adapter", () => {
@@ -194,6 +286,43 @@ describe("Phase 2 — Nebius adapter", () => {
     expect(requestBody).toMatchObject({
       model: "zai-org/GLM-5.3-Flash",
       stream: true,
+    });
+  });
+
+  it("requests a non-streaming JSON verification plan", async () => {
+    const fetchImpl = fakeFetch(async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content:
+                  '{"needed":true,"label":"Fuse rating","code":"print(15)"}',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const client = createNebiusClient({
+      apiKey: "test-key",
+      model: "test-model",
+      fetchImpl,
+    });
+
+    const raw = await client.generateVerificationPlan({
+      messages: [{ role: "user", content: "plan" }],
+    });
+
+    expect(raw).toContain('"needed":true');
+    const [, init] = vi.mocked(fetchImpl).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      model: "test-model",
+      stream: false,
     });
   });
 

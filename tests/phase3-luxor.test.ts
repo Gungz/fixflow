@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
+import { getErrorCodeEntry } from "@/lib/error-codes";
 import {
   buildVerificationRequest,
   createLuxorVerifier,
@@ -101,8 +103,16 @@ describe("Phase 3 — Luxor verification adapter (T8)", () => {
     );
   });
 
-  it("detects numeric specs and error codes and builds safe scripts", () => {
-    expect(needsSandboxVerification("Daikin AC blinking E4")).toBe(true);
+  it("detects numeric specs and manual-backed error codes and builds safe scripts", () => {
+    expect(needsSandboxVerification("Daikin AC blinking E4")).toBe(false);
+    expect(
+      needsSandboxVerification("Daikin AC blinking E4", {
+        manual: {
+          url: "https://example.com/manual",
+          markdown: "| E4 | Actuation of low pressure switch |",
+        },
+      }),
+    ).toBe(true);
     expect(needsSandboxVerification("How many watts is 120V at 15A?")).toBe(true);
     expect(needsSandboxVerification("Router red light")).toBe(false);
 
@@ -113,15 +123,123 @@ describe("Phase 3 — Luxor verification adapter (T8)", () => {
     expect(load!.code).toContain("15");
     expect(load!.code).toContain("print(");
 
-    const code = buildVerificationRequest("Daikin AC blinking E4");
+    expect(buildVerificationRequest("Daikin AC blinking E4")).toBeNull();
+    const code = buildVerificationRequest("Daikin AC blinking E4", {
+      manual: {
+        url: "https://example.com/manual",
+        markdown: "| E4 | Actuation of low pressure switch |",
+      },
+    });
     expect(code).not.toBeNull();
     expect(code!.label).toContain("E4");
     expect(code!.code).toContain("E4");
   });
 
+  it("does not ship a hardcoded error-code meaning or citation", () => {
+    expect(getErrorCodeEntry("E4")).toBeNull();
+    const request = buildVerificationRequest("Daikin AC blinking E4");
+    expect(request).toBeNull();
+  });
+
+  it("validates an error code against scraped manual text when provided", () => {
+    const request = buildVerificationRequest("Daikin AC blinking E4", {
+      manual: {
+        url: "https://example.com/manual",
+        title: "Daikin Manual",
+        markdown: "Error E4 means outdoor unit fault.",
+      },
+    });
+
+    expect(request).not.toBeNull();
+    expect(request!.basis).toBe("manual");
+    expect(request!.label).toBe("Error code E4");
+    expect(request!.code).toContain("https://example.com/manual");
+    expect(request!.code).toContain("Error E4 means outdoor unit fault.");
+    expect(request!.code).toContain("assert code.lower() in haystack");
+    expect(request!.code).not.toContain("outdoor unit fault — manual line");
+    expect(request!.code.length).toBeLessThanOrEqual(4000);
+  });
+
+  it("returns null when the scraped manual does not mention the error code", () => {
+    const request = buildVerificationRequest("Daikin AC blinking E4", {
+      manual: {
+        url: "https://example.com/manual",
+        markdown: "General safety instructions only.",
+      },
+    });
+
+    expect(request).toBeNull();
+  });
+
+  it("uses dynamic manual evidence for any error code", () => {
+    expect(buildVerificationRequest("Error E9")).toBeNull();
+
+    const request = buildVerificationRequest("Error E9", {
+      manual: {
+        url: "https://example.com/manual",
+        markdown: "E9: drain pump fault.",
+      },
+    });
+
+    expect(request?.basis).toBe("manual");
+    expect(request?.label).toBe("Error code E9");
+    expect(request?.code).toContain("E9: drain pump fault.");
+    expect(request?.code).toContain("https://example.com/manual");
+    expect(request?.code).not.toContain("manual_reference");
+  });
+
+  it("generated scripts execute cleanly with python3", () => {
+    const probe = spawnSync("python3", ["--version"], { encoding: "utf8" });
+    if (probe.error || probe.status !== 0) return;
+
+    const cases = [
+      {
+        request: buildVerificationRequest("How many watts is 120V at 15A?"),
+        expected: "1800",
+      },
+      {
+        request: buildVerificationRequest("Daikin AC blinking E4", {
+          manual: {
+            url: "https://example.com/manual",
+            markdown: "Error E4 means outdoor unit fault.",
+          },
+        }),
+        expected: "Error E4 means outdoor unit fault.",
+      },
+      {
+        request: buildVerificationRequest("Error E9", {
+          manual: {
+            url: "https://example.com/manual",
+            markdown: "E9: drain pump fault.",
+          },
+        }),
+        expected: "E9: drain pump fault.",
+      },
+    ];
+
+    for (const { request, expected } of cases) {
+      expect(request).not.toBeNull();
+      const result = spawnSync("python3", ["-c", request!.code], {
+        encoding: "utf8",
+      });
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(expected);
+      if (request!.basis === "manual") {
+        expect(result.stdout).toContain("source: https://example.com/manual");
+      }
+    }
+  });
+
   it("never interpolates raw user text into generated scripts", () => {
     const request = buildVerificationRequest(
       "Error E4; import os; os.system('rm -rf /')",
+      {
+        manual: {
+          url: "https://example.com/manual",
+          markdown: "E4: outdoor unit fault.",
+        },
+      },
     );
     expect(request).not.toBeNull();
     expect(request!.code).not.toContain("rm -rf");

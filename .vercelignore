@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules
+.next
+.vercel
+.opencode
+.agents
+.claude
+worker/.venv
+**/__pycache__
+*.tsbuildinfo
+.DS_Store

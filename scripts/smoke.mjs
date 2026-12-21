@@ -405,6 +405,91 @@ async function linqCommand() {
   );
 }
 
+async function monidCommand(flags) {
+  const apiKey = requireEnv("MONID_API_KEY");
+  const symptom = flags.symptom || "Daikin AC blinking E4";
+  const query = `${symptom} repair guide`;
+  const errorCode = symptom.match(/\b([A-Z]{1,2}\d{1,2})\b/)?.[1] ?? null;
+
+  const runMonid = async (provider, endpoint, input) => {
+    const response = await request(
+      "https://api.monid.ai/v1/run",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ provider, endpoint, input, maxCost: 0 }),
+      },
+      90000,
+    );
+    const payload = await readJson(response);
+    const providerStatus = payload?.providerResponse?.httpStatus ?? 0;
+    assert(
+      response.ok &&
+        providerStatus < 400 &&
+        payload?.status === "COMPLETED",
+      `Monid ${provider} ${endpoint} failed (${response.status}${providerStatus ? `, provider ${providerStatus}` : ""}): ${JSON.stringify(payload)}`,
+    );
+    return payload.output;
+  };
+
+  console.log(`[live] searching YouTube through Monid for: ${query}`);
+  const search = await runMonid("sft", "/free/youtube/search", {
+    body: { query, limit: 5 },
+  });
+  const videos = search?.videos ?? search?.results ?? search?.items ?? [];
+  assert(
+    Array.isArray(videos) && videos.length > 0,
+    "Monid YouTube search returned no videos",
+  );
+  console.log(
+    `[ok] Monid YouTube search: ${videos.length} candidate(s), top=${JSON.stringify(videos[0]?.title ?? "")}`,
+  );
+
+  for (const video of videos.slice(0, 3)) {
+    const url =
+      video?.url ||
+      (video?.id ? `https://www.youtube.com/watch?v=${video.id}` : "");
+    if (!url) continue;
+    try {
+      console.log(`[live] fetching transcript through Monid: ${url}`);
+      const transcript = await runMonid("sft", "/free/youtube/transcript", {
+        body: { url, language: "en" },
+      });
+      const text = String(
+        transcript?.text ??
+          (Array.isArray(transcript?.segments)
+            ? transcript.segments.map((segment) => segment.text ?? "").join(" ")
+            : ""),
+      );
+      assert(text.trim().length > 0, "Monid transcript was empty");
+      if (
+        errorCode &&
+        !new RegExp(`\\b${errorCode}\\b`, "i").test(text)
+      ) {
+        console.log(
+          `[skip] transcript does not mention ${errorCode}: ${JSON.stringify(video?.title ?? "")}`,
+        );
+        continue;
+      }
+      console.log(
+        `[ok] Monid verified transcript: title=${JSON.stringify(video?.title ?? "")} url=${url} chars=${text.length}`,
+      );
+      return;
+    } catch (error) {
+      console.log(
+        `[skip] transcript failed for ${url}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  throw new Error(
+    `No Monid video transcript verified for ${JSON.stringify(symptom)}`,
+  );
+}
+
 function printHelp() {
   console.log(`FixFlow opt-in smoke tests
 
@@ -420,6 +505,7 @@ Commands:
               Optional: --url <url> --symptom "..."
   linq        Config preflight for Linq; verifies the webhook endpoint rejects unsigned requests.
               Real SMS still requires manual sending from a verified phone.
+  monid       Search YouTube through Monid and verify a transcript (free tier). Optional: --symptom "..."
 
 Scripts load .env.local automatically via the npm scripts.`);
 }
@@ -454,6 +540,9 @@ async function main() {
       break;
     case "linq":
       await linqCommand();
+      break;
+    case "monid":
+      await monidCommand(flags);
       break;
     default:
       throw new Error(`Unknown command: ${command}. Run with --help.`);

@@ -7,12 +7,12 @@ export type SourceChip = {
   label: string;
   detail?: string;
   url?: string;
+  excerpt?: string;
 };
 
 export type BoardProvenance = {
-  manual?: { url: string; title?: string };
+  manual?: { url: string; title?: string; excerpt?: string };
   verification?: { sandboxId: string; label?: string; value?: string };
-  modelLabel?: string;
 };
 
 export type SourceRole = "safety" | "receipt" | "step";
@@ -33,14 +33,17 @@ function shortId(value: string): string {
 export function manualSourceChip(manual: {
   url: string;
   title?: string;
+  excerpt?: string;
 }): SourceChip {
   const host = hostnameFromUrl(manual.url);
   const title = manual.title?.replace(/\s+/g, " ").trim();
+  const excerpt = manual.excerpt?.replace(/\s+/g, " ").trim();
   return {
     kind: "manual",
-    label: title && title.length > 0 ? title : host || "Scraped manual",
+    label: title && title.length > 0 ? title : host || "Scraped source",
     detail: title && host && title !== host ? host : undefined,
     url: manual.url,
+    ...(excerpt ? { excerpt } : {}),
   };
 }
 
@@ -55,14 +58,17 @@ export function sourceChipsFor(
   }
 
   if (role === "receipt") {
+    const chips: SourceChip[] = [];
+    if (provenance?.manual) {
+      chips.push(manualSourceChip(provenance.manual));
+    }
     const sandboxId = provenance?.verification?.sandboxId;
-    return [
-      {
-        kind: "sandbox",
-        label: "Luxor Sandbox",
-        detail: sandboxId ? shortId(sandboxId) : "live run",
-      },
-    ];
+    chips.push({
+      kind: "sandbox",
+      label: "FixFlow verification",
+      detail: sandboxId ? shortId(sandboxId) : "live run",
+    });
+    return chips;
   }
 
   const chips: SourceChip[] = [];
@@ -73,7 +79,7 @@ export function sourceChipsFor(
     const label = provenance.verification.label;
     chips.push({
       kind: "sandbox",
-      label: "Luxor Sandbox",
+      label: "FixFlow verification",
       detail: label
         ? `verified ${label}`
         : shortId(provenance.verification.sandboxId),
@@ -81,8 +87,7 @@ export function sourceChipsFor(
   }
   chips.push({
     kind: "ai",
-    label: provenance?.modelLabel?.trim() || "Nebius AI",
-    detail: "guidance",
+    label: "AI guidance",
   });
   return chips;
 }
@@ -97,6 +102,7 @@ export function buildBoardProvenance(input: {
   title: string;
   manualUrl?: string;
   manualTitle?: string;
+  manualExcerpt?: string;
   events: ProvenanceEvent[];
 }): BoardProvenance {
   const manualUrl =
@@ -118,9 +124,12 @@ export function buildBoardProvenance(input: {
 
   return {
     manual: manualUrl
-      ? { url: manualUrl, title: input.manualTitle?.trim() || undefined }
+      ? {
+          url: manualUrl,
+          title: input.manualTitle?.trim() || undefined,
+          excerpt: input.manualExcerpt?.trim() || undefined,
+        }
       : undefined,
     verification,
-    modelLabel: "Nebius AI",
   };
 }

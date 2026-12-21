@@ -11,8 +11,9 @@ export type BranchSelection = {
 export type BoardActions = {
   checkedTools: string[];
   onToggleTool?: (tool: string) => void;
-  onBranch?: (selection: BranchSelection) => void;
+  onBranch?: (selection: BranchSelection) => void | Promise<void>;
   provenance?: BoardProvenance;
+  isGenerating?: boolean;
 };
 
 const BoardActionsContext = createContext<BoardActions | null>(null);

@@ -76,28 +76,88 @@ export function createLuxorVerifier({
   };
 }
 
+export type VerificationBasis = "calculation" | "manual" | "ai";
+
+export type VerificationManual = {
+  url: string;
+  title?: string;
+  markdown: string;
+};
+
 export type VerificationRequest = {
   label: string;
   code: string;
+  basis?: VerificationBasis;
+};
+
+export type VerificationBuildContext = {
+  manual?: VerificationManual | null;
 };
 
 const ERROR_CODE_PATTERN = /\b([A-Z]{1,2}\d{1,2})\b/;
 const VOLTAGE_PATTERN = /(\d+(?:\.\d+)?)\s*(?:v|volts?)\b/i;
 const CURRENT_PATTERN = /(\d+(?:\.\d+)?)\s*(?:a|amps?)\b/i;
+const MAX_VERIFICATION_CODE_LENGTH = 4000;
+const MAX_VERIFICATION_LABEL_LENGTH = 200;
+const MAX_MANUAL_EXCERPT_CHARS = 1400;
+const MAX_MATCHED_LINE_CHARS = 240;
 
-const ERROR_CODE_MEANINGS: Record<string, string> = {
-  E4: "outdoor unit fault",
-  F3: "discharge temperature fault",
-  H6: "position detection fault",
-  U4: "communication fault",
-};
+const UNSAFE_SCRIPT_PATTERN =
+  /\b(?:import\s+(?:os|sys|subprocess|socket|shutil|pathlib|requests|urllib|http|ftplib|ctypes|multiprocessing|threading|signal|pty|tempfile)|from\s+(?:os|sys|subprocess|socket|shutil|pathlib|requests|urllib|http|ftplib|ctypes|multiprocessing|threading|signal|pty|tempfile)\b|__import__|eval\s*\(|exec\s*\(|compile\s*\(|open\s*\(|os\.|subprocess\.|socket\.)/i;
 
-export function needsSandboxVerification(text: string): boolean {
-  return buildVerificationRequest(text) !== null;
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function containsCodeWord(text: string, code: string): boolean {
+  return new RegExp(`\\b${escapeRegExp(code)}\\b`, "i").test(text);
+}
+
+function buildManualExcerpt(
+  markdown: string,
+  code: string,
+): { excerpt: string; matchedLine: string } | null {
+  const lines = markdown
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  const codeLine = lines.find((line) => containsCodeWord(line, code));
+  if (!codeLine) return null;
+
+  return {
+    excerpt: codeLine.slice(0, MAX_MANUAL_EXCERPT_CHARS),
+    matchedLine: codeLine.slice(0, MAX_MATCHED_LINE_CHARS),
+  };
+}
+
+function buildManualVerifiedScript(input: {
+  code: string;
+  manual: VerificationManual;
+  excerpt: string;
+}): string {
+  return [
+    "manual = " + JSON.stringify(input.excerpt),
+    "code = " + JSON.stringify(input.code),
+    "source_url = " + JSON.stringify(input.manual.url),
+    "haystack = manual.lower()",
+    "assert code.lower() in haystack, 'manual does not mention the error code'",
+    "matched = next((line.strip() for line in manual.splitlines() if code.lower() in line.lower()), manual.strip())",
+    "matched = matched[:240]",
+    "print(f'{matched} (source: {source_url})')",
+  ].join("\n");
+}
+
+export function needsSandboxVerification(
+  text: string,
+  context: VerificationBuildContext = {},
+): boolean {
+  return buildVerificationRequest(text, context) !== null;
 }
 
 export function buildVerificationRequest(
   text: string,
+  context: VerificationBuildContext = {},
 ): VerificationRequest | null {
   const voltage = text.match(VOLTAGE_PATTERN);
   const current = text.match(CURRENT_PATTERN);
@@ -108,19 +168,44 @@ export function buildVerificationRequest(
       return {
         label: "Max load",
         code: `print(round(${volts} * ${amps}, 2))`,
+        basis: "calculation",
       };
     }
   }
 
   const errorCode = text.match(ERROR_CODE_PATTERN);
-  if (errorCode) {
-    const code = errorCode[1];
-    const meaning = ERROR_CODE_MEANINGS[code] ?? "consult service manual";
-    return {
-      label: `Error code ${code}`,
-      code: `print(${JSON.stringify(`${code}: ${meaning}`)})`,
-    };
-  }
+  if (!errorCode) return null;
 
-  return null;
+  const code = errorCode[1].toUpperCase();
+  const manual = context.manual;
+  if (!manual) return null;
+
+  const manualExcerpt = buildManualExcerpt(manual.markdown, code);
+  if (!manualExcerpt) return null;
+
+  return {
+    label: `Error code ${code}`,
+    code: buildManualVerifiedScript({
+      code,
+      manual,
+      excerpt: manualExcerpt.excerpt,
+    }),
+    basis: "manual",
+  };
+}
+
+export function validateVerificationRequest(
+  input: unknown,
+): VerificationRequest | null {
+  if (!input || typeof input !== "object") return null;
+  const record = input as Record<string, unknown>;
+  const label = typeof record.label === "string" ? record.label.trim() : "";
+  const code = typeof record.code === "string" ? record.code.trim() : "";
+
+  if (!label || label.length > MAX_VERIFICATION_LABEL_LENGTH) return null;
+  if (!code || code.length > MAX_VERIFICATION_CODE_LENGTH) return null;
+  if (!/\bprint\s*\(/.test(code)) return null;
+  if (UNSAFE_SCRIPT_PATTERN.test(code)) return null;
+
+  return { label, code };
 }

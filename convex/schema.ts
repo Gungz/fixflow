@@ -22,6 +22,7 @@ export default defineSchema({
     openuiMarkup: v.string(),
     manualUrl: v.optional(v.string()),
     manualTitle: v.optional(v.string()),
+    manualExcerpt: v.optional(v.string()),
     isGenerating: v.optional(v.boolean()),
     createdAt: v.number(),
   })

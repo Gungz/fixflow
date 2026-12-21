@@ -204,6 +204,43 @@ button:disabled {
   flex: 1;
 }
 
+.ff-branch-working,
+.ff-status-working {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ff-branch-working {
+  margin: 10px 0 0;
+  color: var(--ff-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.ff-spinner {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 999px;
+  animation: ff-spin 0.7s linear infinite;
+}
+
+@keyframes ff-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ff-spinner {
+    animation: none;
+  }
+}
+
 .ff-tools ul {
   margin: 0;
   padding: 0;
@@ -395,6 +432,13 @@ a.ff-source-chip:hover {
 .ff-source-arrow {
   font-size: 0.7rem;
   opacity: 0.75;
+}
+
+.ff-source-excerpt {
+  flex-basis: 100%;
+  color: var(--ff-muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
 }
 
 .ff-source-manual {

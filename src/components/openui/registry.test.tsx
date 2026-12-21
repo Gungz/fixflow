@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { RepairBoard } from "./RepairBoard";
@@ -61,7 +61,7 @@ describe("OpenUI FixFlow component registry (T2)", () => {
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument();
 
-    expect(screen.getByText("Verified in Luxor Sandbox")).toBeInTheDocument();
+    expect(screen.getByText("Verified by FixFlow")).toBeInTheDocument();
     expect(screen.getByText("Voltage drop")).toBeInTheDocument();
     expect(screen.getByText("11.8 V")).toBeInTheDocument();
     expect(screen.getByText("sbx_verify_123")).toBeInTheDocument();
@@ -87,6 +87,44 @@ describe("OpenUI FixFlow component registry (T2)", () => {
       question: "Is the breaker tripped?",
       answer: "No",
     });
+  });
+
+  it("disables branch buttons and shows a working state while an answer is submitting", async () => {
+    const user = userEvent.setup();
+    let finish: (() => void) | undefined;
+    const onBranch = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+
+    render(
+      <RepairBoard
+        markup={FULL_BOARD}
+        checkedTools={[]}
+        onToggleTool={vi.fn()}
+        onBranch={onBranch}
+      />,
+    );
+
+    const yesButton = screen.getByRole("button", { name: "Yes" });
+    const noButton = screen.getByRole("button", { name: "No" });
+    await user.click(yesButton);
+
+    expect(onBranch).toHaveBeenCalledWith({
+      question: "Is the breaker tripped?",
+      answer: "Yes",
+    });
+    expect(yesButton).toBeDisabled();
+    expect(noButton).toBeDisabled();
+    expect(screen.getByText("Updating repair board…")).toBeInTheDocument();
+
+    finish?.();
+    await waitFor(() => expect(yesButton).not.toBeDisabled());
+    expect(
+      screen.queryByText("Updating repair board…"),
+    ).not.toBeInTheDocument();
   });
 
   it("renders checked tools from persisted state and reports toggles (T4)", async () => {
@@ -148,7 +186,6 @@ video = VideoGuide("Flickering light fix", "https://www.youtube.com/watch?v=nIQy
         checkedTools={[]}
         provenance={{
           manual: { url: "https://example.com/manual", title: "Lamp Manual" },
-          modelLabel: "Nebius AI",
         }}
         onToggleTool={vi.fn()}
         onBranch={vi.fn()}
@@ -159,7 +196,9 @@ video = VideoGuide("Flickering light fix", "https://www.youtube.com/watch?v=nIQy
       screen.getByRole("link", { name: /lamp manual/i }),
     ).toHaveAttribute("href", "https://example.com/manual");
     expect(screen.getAllByText("FixFlow safety rules").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Nebius AI").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("AI guidance").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Nebius/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Luxor/i)).not.toBeInTheDocument();
     expect(
       screen.getByTitle("Flickering light fix"),
     ).toHaveAttribute(

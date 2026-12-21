@@ -116,7 +116,7 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
     expect(view?.events.at(-1)?.role).toBe("agent");
   });
 
-  it("continues diagnosis without a receipt when the worker fails", async () => {
+  it("auto-discovers a repair source with Firecrawl search and continues without a receipt when the worker fails", async () => {
     const t = convexTest({ schema, modules });
     const { sessionId, slug } = await t.mutation(api.sessions.create, {
       symptom: "Daikin AC blinking E4",
@@ -128,6 +128,32 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
       if (url === "http://worker.test/verify") {
         return new Response("worker down", { status: 503 });
       }
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResponse({
+          success: true,
+          data: {
+            web: [
+              {
+                url: "https://example.com/daikin-manual.pdf",
+                title: "Daikin Service Manual — E4",
+                description: "Error E4 troubleshooting",
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes("api.firecrawl.dev/v2/scrape")) {
+        return jsonResponse({
+          success: true,
+          data: {
+            markdown: "| Outdoor Unit | E4 | Actuation of low pressure switch |",
+            metadata: {
+              title: "Daikin Service Manual",
+              sourceURL: "https://example.com/daikin-manual.pdf",
+            },
+          },
+        });
+      }
       if (url.includes("tokenfactory.nebius.com")) {
         return sseResponse([BOARD]);
       }
@@ -137,7 +163,13 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
 
     const result = await t.action(api.actions.startDiagnosis, { sessionId });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls[0]).toContain("api.firecrawl.dev/v2/search");
+    expect(urls[1]).toContain("api.firecrawl.dev/v2/scrape");
+    expect(urls[2]).toBe("http://worker.test/verify");
+    expect(urls[3]).toContain("tokenfactory.nebius.com");
+
     expect(result.markup).toContain(
       'safety = SafetyBanner("safe", "Check power.")',
     );
@@ -148,6 +180,13 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
     expect(result.markup).not.toContain("VerifyReceipt");
 
     const view = await t.query(api.sessions.getBySlug, { slug });
+    expect(view?.session.manualUrl).toBe(
+      "https://example.com/daikin-manual.pdf",
+    );
+    expect(view?.session.manualTitle).toBe("Daikin Service Manual");
+    expect(view?.session.manualExcerpt).toContain(
+      "Actuation of low pressure switch",
+    );
     expect(view?.events.some((event) => event.role === "luxor")).toBe(false);
     expect(view?.events.at(-1)?.role).toBe("agent");
   });
@@ -161,14 +200,183 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
     });
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      void input;
+      const url = String(input);
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResponse({ success: true, data: { web: [] } });
+      }
       return sseResponse([BOARD]);
     });
     vi.stubGlobal("fetch", fetchMock);
 
     await t.action(api.actions.startDiagnosis, { sessionId });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toContain("tokenfactory.nebius.com");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toContain(
+      "tokenfactory.nebius.com",
+    );
+  });
+
+  it("validates an error code against the scraped manual inside Luxor", async () => {
+    const t = convexTest({ schema, modules });
+    const { sessionId, slug } = await t.mutation(api.sessions.create, {
+      symptom: "Daikin E4 https://example.com/manual",
+      source: "web",
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("api.firecrawl.dev")) {
+        return jsonResponse({
+          success: true,
+          data: {
+            markdown: "Error E4 means outdoor unit fault.",
+            metadata: {
+              title: "Daikin Manual",
+              sourceURL: "https://example.com/manual",
+            },
+          },
+        });
+      }
+      if (url === "http://worker.test/verify") {
+        return jsonResponse({
+          label: "Error code E4",
+          sandbox_id: "sbx_manual_123",
+          exit_code: 0,
+          stdout:
+            'E4: outdoor unit fault — manual line: "Error E4 means outdoor unit fault." (source: https://example.com/manual)',
+          stderr: "",
+        });
+      }
+      if (url.includes("tokenfactory.nebius.com")) {
+        return sseResponse([BOARD]);
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await t.action(api.actions.startDiagnosis, { sessionId });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls[0]).toContain("api.firecrawl.dev");
+    expect(urls[1]).toBe("http://worker.test/verify");
+    expect(urls[2]).toContain("tokenfactory.nebius.com");
+
+    const workerBody = JSON.parse(
+      String(
+        (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body,
+      ),
+    );
+    expect(workerBody.label).toBe("Error code E4");
+    expect(workerBody.code).toContain("Error E4 means outdoor unit fault.");
+    expect(workerBody.code).toContain("https://example.com/manual");
+    expect(result.markup).toContain("sbx_manual_123");
+
+    const view = await t.query(api.sessions.getBySlug, { slug });
+    expect(view?.session.manualUrl).toBe("https://example.com/manual");
+    expect(view?.session.manualTitle).toBe("Daikin Manual");
+    expect(view?.session.manualExcerpt).toContain(
+      "Error E4 means outdoor unit fault.",
+    );
+    expect(view?.events.some((event) => event.luxorRunId === "sbx_manual_123")).toBe(
+      true,
+    );
+  });
+
+  it("uses an AI-constructed verification plan for generic manual-backed facts", async () => {
+    const t = convexTest({ schema, modules });
+    const { sessionId, slug } = await t.mutation(api.sessions.create, {
+      symptom: "What fuse does the manual specify? https://example.com/manual",
+      source: "web",
+    });
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("api.firecrawl.dev")) {
+          return jsonResponse({
+            success: true,
+            data: {
+              markdown: "Fuse rating: 15A.",
+              metadata: {
+                title: "Device Manual",
+                sourceURL: "https://example.com/manual",
+              },
+            },
+          });
+        }
+        if (url.includes("tokenfactory.nebius.com")) {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            stream?: boolean;
+          };
+          if (body.stream === false) {
+            return jsonResponse({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      needed: true,
+                      label: "Fuse rating",
+                      code: "print('Fuse rating: 15A (manual: https://example.com/manual)')",
+                    }),
+                  },
+                },
+              ],
+            });
+          }
+          return sseResponse([BOARD]);
+        }
+        if (url === "http://worker.test/verify") {
+          return jsonResponse({
+            label: "Fuse rating",
+            sandbox_id: "sbx_ai_123",
+            exit_code: 0,
+            stdout: "Fuse rating: 15A (manual: https://example.com/manual)",
+            stderr: "",
+          });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await t.action(api.actions.startDiagnosis, { sessionId });
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls[0]).toContain("api.firecrawl.dev");
+    expect(urls[1]).toContain("tokenfactory.nebius.com");
+    expect(urls[2]).toBe("http://worker.test/verify");
+    expect(urls[3]).toContain("tokenfactory.nebius.com");
+
+    const plannerBody = JSON.parse(
+      String(
+        (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body,
+      ),
+    );
+    expect(plannerBody.stream).toBe(false);
+    expect(
+      plannerBody.messages.some((message: { content: string }) =>
+        message.content.includes("Fuse rating: 15A."),
+      ),
+    ).toBe(true);
+
+    const workerBody = JSON.parse(
+      String(
+        (fetchMock.mock.calls[2] as unknown as [string, RequestInit])[1].body,
+      ),
+    );
+    expect(workerBody).toEqual({
+      label: "Fuse rating",
+      code: "print('Fuse rating: 15A (manual: https://example.com/manual)')",
+    });
+    expect(result.markup).toContain("VerifyReceipt(");
+    expect(result.markup).toContain("sbx_ai_123");
+    expect(result.markup).toContain("Fuse rating: 15A");
+
+    const view = await t.query(api.sessions.getBySlug, { slug });
+    expect(view?.events.some((event) => event.luxorRunId === "sbx_ai_123")).toBe(
+      true,
+    );
   });
 });

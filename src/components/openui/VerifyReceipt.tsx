@@ -17,7 +17,7 @@ export function VerifyReceiptView({
   const actions = useBoardActions();
   return (
     <figure className="ff-receipt">
-      <figcaption>Verified in Luxor Sandbox</figcaption>
+      <figcaption>Verified by FixFlow</figcaption>
       <div className="ff-receipt-row">
         <span>{label}</span>
         <strong>{String(value)}</strong>
@@ -31,7 +31,7 @@ export function VerifyReceiptView({
 export const VerifyReceipt = defineComponent({
   name: "VerifyReceipt",
   description:
-    "Proof card for a value computed in Luxor Sandbox. Show the exact verified value and real sandboxId; never invent a sandboxId.",
+    "Proof card for a value verified by FixFlow. Show the exact verified value and real sandboxId; never invent a sandboxId.",
   props: z.object({
     label: z.string(),
     value: z.union([z.string(), z.number()]),

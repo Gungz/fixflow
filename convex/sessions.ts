@@ -178,6 +178,7 @@ export const completeTurn = internalMutation({
     advanceStep: v.boolean(),
     manualUrl: v.optional(v.string()),
     manualTitle: v.optional(v.string()),
+    manualExcerpt: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
@@ -193,6 +194,7 @@ export const completeTurn = internalMutation({
       isGenerating: false,
       ...(args.manualUrl ? { manualUrl: args.manualUrl } : {}),
       ...(args.manualTitle ? { manualTitle: args.manualTitle } : {}),
+      ...(args.manualExcerpt ? { manualExcerpt: args.manualExcerpt } : {}),
       ...(args.advanceStep ? { status: "repairing" as const } : {}),
     });
     await ctx.db.insert("events", {

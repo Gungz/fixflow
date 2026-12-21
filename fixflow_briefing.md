@@ -15,7 +15,7 @@
 | :--- | :--- | :--- | :--- |
 | **Merry Shipmas** (NERDCONF) | **Mon, Dec 21 · 14:59 WIB** *(extended)* | Sun, Dec 20 · 23:59 PT / Mon, Dec 21 · 07:59 UTC | Live public URL, fresh repo (or declare prior code), 2/2/1 peer feedback gate, **1+ real outside user**, **Linq** challenge integration, **Nebius** + **Luxor Sandbox** power-ups. |
 | **Fireworks Ultra-Fast Buildathon** | **Mon, Dec 21 · 11:59 WIB** | Sun, Dec 20 · 20:59 PST | New project built Dec 14–20 with **Fireworks Nexus**, public GitHub repo, 180-char overview, **human-narrated demo video (NO AI voiceovers)**, 2 redacted Nexus screenshots (`Analytics → Usage` & `Savings`). |
-| **Burn The Chat** (OpenUI) | **Mon, Dec 21 · 14:59 WIB** | Sun, Dec 20 · 23:59 PT | Application track using **OpenUI** streaming generative UI, ~1-min demo video (YouTube/Loom), public X or LinkedIn post tagging `@openuidev`. *(Optional: add **Monid** tool gateway for \$1,500 cash bonus.)* |
+| **Burn The Chat** (OpenUI) | **Mon, Dec 21 · 14:59 WIB** | Sun, Dec 20 · 23:59 PT | Application track using **OpenUI** streaming generative UI, 2-minute max demo video (YouTube/Loom), public X or LinkedIn post tagging `@openuidev`. *(**Monid** integrated: free YouTube search/transcript video verification + TinyFish source fallback; set `MONID_API_KEY` and verify live for the \$1,500 bonus.)* |
 | **Build Break** (Convex, W1) | **Mon, Dec 21 · 14:59 WIB** | Sun, Dec 20 · 23:59 PT | **Convex** + ≥1 Build Break partner (use **Firecrawl** for scraping manual/support URLs), public GitHub repo, live URL, **`hackathon.md`** at repo root. *(W2–W5 continue through Jan 15, 2027.)* |
 
 ---
@@ -46,7 +46,7 @@
 - **Isolated Verification Compute:** **Luxor Sandbox** (`worker/verify.py`, Python 3.10+ FastAPI or lightweight HTTP endpoint calling `luxor_ai.Sandbox`; Luxor CLI installer does not support Intel macOS `x86_64`, so use the Python SDK on this machine)
 - **SMS / iMessage Channel:** **Linq** sandbox API (`linqapp.com/s/events/merry-shipmas`)
 - **Build Break Partner:** **Firecrawl** (scrapes manufacturer support/manual pages when a URL is provided)
-- **Optional Bonus:** **Monid** (tool/enrichment gateway for Burn The Chat's \$1,500 cash bonus)
+- **Bonus integration:** **Monid** tool gateway — free YouTube search + transcript verification for `VideoGuide`, with TinyFish search/fetch fallback (Burn The Chat's \$1,500 cash bonus; activate with `MONID_API_KEY`)
 
 **Data flow:**
 1. User submits symptom via **Web** or **Linq SMS webhook** → Convex creates/updates `sessions` + appends user `events`.

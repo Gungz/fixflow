@@ -9,6 +9,19 @@ import { RepairBoard } from "@/components/openui/RepairBoard";
 import { buildBoardProvenance } from "@/lib/sources";
 import { api } from "../../../../convex/_generated/api";
 
+function eventRoleLabel(role: string): string {
+  switch (role) {
+    case "user":
+      return "you";
+    case "agent":
+      return "FixFlow";
+    case "luxor":
+      return "verification";
+    default:
+      return role;
+  }
+}
+
 function SessionInner() {
   const params = useParams<{ slug: string }>();
   const slug = typeof params.slug === "string" ? params.slug : "";
@@ -33,6 +46,7 @@ function SessionInner() {
     title: session.title,
     manualUrl: session.manualUrl,
     manualTitle: session.manualTitle,
+    manualExcerpt: session.manualExcerpt,
     events,
   });
 
@@ -61,7 +75,8 @@ function SessionInner() {
       </header>
 
       {session.isGenerating ? (
-        <p className="ff-status" role="status">
+        <p className="ff-status ff-status-working" role="status">
+          <span className="ff-spinner" aria-hidden="true" />
           Updating repair board…
         </p>
       ) : null}
@@ -70,12 +85,11 @@ function SessionInner() {
         markup={session.openuiMarkup}
         checkedTools={session.toolsChecked}
         provenance={provenance}
+        isGenerating={session.isGenerating}
         onToggleTool={(tool) => {
           void handleToggleTool(tool);
         }}
-        onBranch={(selection) => {
-          void handleBranch(selection);
-        }}
+        onBranch={(selection) => handleBranch(selection)}
       />
 
       <section className="ff-events" aria-label="Session history">
@@ -87,7 +101,7 @@ function SessionInner() {
             {events.map((event) => (
               <li key={event._id}>
                 <span className="ff-event-meta">
-                  {event.role} · {event.channel}
+                  {eventRoleLabel(event.role)} · {event.channel}
                 </span>{" "}
                 {event.text}
               </li>

@@ -24,29 +24,33 @@ export function createNebiusClient({
   baseURL = DEFAULT_BASE_URL,
   fetchImpl = fetch,
 }: NebiusClientOptions) {
+  const modelId = model?.trim() || DEFAULT_NEBIUS_MODEL;
+  const endpoint = `${baseURL.replace(/\/+$/, "")}/chat/completions`;
+
+  async function post(messages: ChatMessage[], stream: boolean): Promise<Response> {
+    if (!apiKey) {
+      throw new Error("NEBIUS_API_KEY is not configured");
+    }
+    const response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ model: modelId, messages, stream }),
+    });
+    if (!response.ok) {
+      throw new Error(`Nebius request failed (${response.status})`);
+    }
+    return response;
+  }
+
   return {
     async generateBoard({
       messages,
       onToken,
     }: GenerateBoardInput): Promise<string> {
-      if (!apiKey) {
-        throw new Error("NEBIUS_API_KEY is not configured");
-      }
-      const modelId = model?.trim() || DEFAULT_NEBIUS_MODEL;
-
-      const endpoint = `${baseURL.replace(/\/+$/, "")}/chat/completions`;
-      const response = await fetchImpl(endpoint, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ model: modelId, messages, stream: true }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Nebius request failed (${response.status})`);
-      }
+      const response = await post(messages, true);
 
       if (!response.body) {
         const text = await response.text();
@@ -94,6 +98,18 @@ export function createNebiusClient({
       if (buffer.trim()) handleLine(buffer);
 
       return accumulated;
+    },
+
+    async generateVerificationPlan({
+      messages,
+    }: {
+      messages: ChatMessage[];
+    }): Promise<string> {
+      const response = await post(messages, false);
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      return payload.choices?.[0]?.message?.content ?? "";
     },
   };
 }

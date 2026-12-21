@@ -1,6 +1,7 @@
 "use client";
 
 import { defineComponent } from "@openuidev/react-lang";
+import { useState } from "react";
 import { z } from "zod";
 import { useBoardActions, type BranchSelection } from "./context";
 import { SourceFooter } from "./SourceFooter";
@@ -14,30 +15,58 @@ export function DiagnosticBranchView({
   question: string;
   yesLabel?: string;
   noLabel?: string;
-  onBranch?: (selection: BranchSelection) => void;
+  onBranch?: (selection: BranchSelection) => void | Promise<void>;
 }) {
   const actions = useBoardActions();
   const branch = onBranch ?? actions?.onBranch;
+  const [submitting, setSubmitting] = useState(false);
+  const busy = submitting || Boolean(actions?.isGenerating);
+
+  async function handleAnswer(answer: string) {
+    if (busy || !branch) return;
+    setSubmitting(true);
+    try {
+      await branch({ question, answer });
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
-    <section className="ff-branch" aria-label="Diagnostic question">
+    <section
+      className="ff-branch"
+      aria-label="Diagnostic question"
+      aria-busy={busy}
+    >
       <h3>{question}</h3>
       <div className="ff-branch-buttons">
         <button
           type="button"
           style={{ minHeight: 48 }}
-          onClick={() => branch?.({ question, answer: yesLabel })}
+          disabled={busy}
+          onClick={() => {
+            void handleAnswer(yesLabel);
+          }}
         >
           {yesLabel}
         </button>
         <button
           type="button"
           style={{ minHeight: 48 }}
-          onClick={() => branch?.({ question, answer: noLabel })}
+          disabled={busy}
+          onClick={() => {
+            void handleAnswer(noLabel);
+          }}
         >
           {noLabel}
         </button>
       </div>
+      {busy ? (
+        <p className="ff-branch-working" role="status" aria-live="polite">
+          <span className="ff-spinner" aria-hidden="true" />
+          Updating repair board…
+        </p>
+      ) : null}
       <SourceFooter role="step" provenance={actions?.provenance} />
     </section>
   );

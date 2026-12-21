@@ -14,9 +14,10 @@ export type RepairBoardProps = {
   markup: string;
   checkedTools: string[];
   onToggleTool?: (tool: string) => void;
-  onBranch?: (selection: BranchSelection) => void;
+  onBranch?: (selection: BranchSelection) => void | Promise<void>;
   provenance?: BoardProvenance;
   isStreaming?: boolean;
+  isGenerating?: boolean;
 };
 
 function BoardRenderer({
@@ -60,6 +61,7 @@ export function RepairBoard({
   onBranch,
   provenance,
   isStreaming = false,
+  isGenerating = false,
 }: RepairBoardProps) {
   if (!markup.trim()) {
     return (
@@ -71,7 +73,13 @@ export function RepairBoard({
 
   return (
     <BoardActionsProvider
-      value={{ checkedTools, onToggleTool, onBranch, provenance }}
+      value={{
+        checkedTools,
+        onToggleTool,
+        onBranch,
+        provenance,
+        isGenerating,
+      }}
     >
       <BoardRenderer key={markup} markup={markup} isStreaming={isStreaming} />
     </BoardActionsProvider>

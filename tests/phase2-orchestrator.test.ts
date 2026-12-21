@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildRepairSourceQuery,
+  extractSourceExcerpt,
   isLikelyValidBoard,
   normalizeMarkup,
+  pickRepairSource,
   runTurn,
+  shouldAutoSearchRepairSource,
 } from "@/lib/orchestrator";
 import { FIXFLOW_SYSTEM_PROMPT } from "@/lib/prompts";
 
@@ -117,6 +121,161 @@ describe("Phase 2 — system prompt and orchestrator", () => {
         message.content.includes("https://example.com/manual"),
       ),
     ).toBe(true);
+  });
+
+  it("discovers a repair source with Firecrawl search and scrapes the best manual", async () => {
+    const searchSources = vi.fn(async () => [
+      {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Daikin E4 video",
+      },
+      {
+        url: "https://example.com/daikin-service-manual.pdf",
+        title: "Daikin Service Manual — E4 error code",
+        description: "Error E4 troubleshooting table",
+      },
+    ]);
+    const scrapeUrl = vi.fn(async () => ({
+      url: "https://example.com/daikin-service-manual.pdf",
+      title: "Daikin Service Manual",
+      markdown: "| Outdoor Unit | E4 | Actuation of low pressure switch |",
+    }));
+    const generateBoard = vi.fn(async () => VALID_BOARD);
+
+    const result = await runTurn(
+      {
+        symptom: "Daikin AC blinking E4",
+        safetyLevel: "caution",
+        history: [{ role: "user", text: "Daikin AC blinking E4" }],
+      },
+      { scrapeUrl, searchSources, generateBoard },
+    );
+
+    expect(searchSources).toHaveBeenCalledWith(
+      "Daikin AC blinking E4 service manual",
+    );
+    expect(scrapeUrl).toHaveBeenCalledWith(
+      "https://example.com/daikin-service-manual.pdf",
+    );
+    expect(result.scrapedUrl).toBe(
+      "https://example.com/daikin-service-manual.pdf",
+    );
+    expect(result.scrapedTitle).toBe("Daikin Service Manual");
+    expect(result.scrapedExcerpt).toContain("E4");
+    expect(result.scrapedExcerpt).toContain("low pressure switch");
+
+    const [{ messages }] = generateBoard.mock.calls[0] as unknown as [
+      { messages: Array<{ role: string; content: string }> },
+    ];
+    expect(
+      messages.some(
+        (message) =>
+          message.content.includes("Actuation of low pressure switch") &&
+          message.content.includes(
+            "https://example.com/daikin-service-manual.pdf",
+          ),
+      ),
+    ).toBe(true);
+  });
+
+  it("skips scraped candidates that do not mention the error code", async () => {
+    const searchSources = vi.fn(async () => [
+      {
+        url: "https://example.com/first.pdf",
+        title: "Daikin Service Manual E4",
+        description: "Error E4 troubleshooting",
+      },
+      {
+        url: "https://example.com/second.pdf",
+        title: "Daikin Service Manual E4",
+        description: "Error E4 troubleshooting",
+      },
+    ]);
+    const scrapeUrl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        url: "https://example.com/first.pdf",
+        title: "First PDF",
+        markdown: "Biodiversity report with unrelated content.",
+      })
+      .mockResolvedValueOnce({
+        url: "https://example.com/second.pdf",
+        title: "Second PDF",
+        markdown: "| Outdoor Unit | E4 | Actuation of low pressure sensor |",
+      });
+    const generateBoard = vi.fn(async () => VALID_BOARD);
+
+    const result = await runTurn(
+      {
+        symptom: "Daikin AC blinking E4",
+        safetyLevel: "caution",
+        history: [{ role: "user", text: "Daikin AC blinking E4" }],
+      },
+      { scrapeUrl, searchSources, generateBoard },
+    );
+
+    expect(scrapeUrl).toHaveBeenCalledTimes(2);
+    expect(scrapeUrl).toHaveBeenNthCalledWith(1, "https://example.com/first.pdf");
+    expect(scrapeUrl).toHaveBeenNthCalledWith(
+      2,
+      "https://example.com/second.pdf",
+    );
+    expect(result.scrapedUrl).toBe("https://example.com/second.pdf");
+    expect(result.scrapedExcerpt).toContain("Actuation of low pressure sensor");
+  });
+
+  it("skips repeat repair-source searches on follow-up branch turns", async () => {
+    const searchSources = vi.fn(async () => []);
+    const generateBoard = vi.fn(async () => VALID_BOARD);
+
+    await runTurn(
+      {
+        symptom: "Daikin AC blinking E4",
+        safetyLevel: "caution",
+        history: [
+          { role: "user", text: "Daikin AC blinking E4" },
+          { role: "agent", text: "Did the light turn on?" },
+          { role: "user", text: "No: Did the light turn on?" },
+        ],
+      },
+      { scrapeUrl: vi.fn(), searchSources, generateBoard },
+    );
+
+    expect(searchSources).not.toHaveBeenCalled();
+  });
+
+  it("builds repair-source queries and extracts dynamic excerpts", () => {
+    expect(shouldAutoSearchRepairSource("Daikin AC blinking E4")).toBe(true);
+    expect(shouldAutoSearchRepairSource("Router light is red")).toBe(false);
+    expect(buildRepairSourceQuery("Daikin AC blinking E4")).toBe(
+      "Daikin AC blinking E4 service manual",
+    );
+    expect(buildRepairSourceQuery("My lamp flickers")).toBe(
+      "My lamp flickers repair manual",
+    );
+    expect(buildRepairSourceQuery("Daikin E4 service manual")).toBe(
+      "Daikin E4 service manual",
+    );
+
+    expect(
+      pickRepairSource(
+        [
+          { url: "https://youtube.com/watch?v=1", title: "Video" },
+          {
+            url: "https://example.com/manual.pdf",
+            title: "Service Manual",
+          },
+        ],
+        "Daikin E4",
+      )?.url,
+    ).toBe("https://example.com/manual.pdf");
+
+    expect(
+      extractSourceExcerpt(
+        "| Outdoor Unit | E4 | Actuation of low pressure switch |",
+        "Daikin E4",
+      ),
+    ).toContain("Actuation of low pressure switch");
   });
 
   it("continues without manual context when scraping fails", async () => {

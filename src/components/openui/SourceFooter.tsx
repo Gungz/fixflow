@@ -101,13 +101,17 @@ export function SourceFooter({
   provenance?: BoardProvenance | null;
 }) {
   const sources = sourceChipsFor(role, provenance);
+  const receiptExcerpt =
+    role === "receipt"
+      ? provenance?.manual?.excerpt?.replace(/\s+/g, " ").trim()
+      : undefined;
 
   return (
     <footer className="ff-source" aria-label="Source of recommendation">
       <span className="ff-source-label">Source</span>
       <span className="ff-source-chips">
         {sources.map((source: SourceChip, index: number) => {
-          const title = [source.label, source.detail]
+          const title = [source.label, source.detail, source.excerpt]
             .filter(Boolean)
             .join(" · ");
           const content = (
@@ -149,6 +153,9 @@ export function SourceFooter({
           );
         })}
       </span>
+      {receiptExcerpt ? (
+        <span className="ff-source-excerpt">“{receiptExcerpt}”</span>
+      ) : null}
     </footer>
   );
 }

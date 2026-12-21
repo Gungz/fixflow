@@ -124,6 +124,9 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     const t = convexTest({ schema, modules });
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResponse({ success: true, data: { web: [] } });
+      }
       if (url.includes("tokenfactory.nebius.com")) {
         return sseResponse([BOARD]);
       }
@@ -157,8 +160,8 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
       "agent:linq",
     ]);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const linqCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const linqCall = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
     expect(String(linqCall[0])).toContain("/v3/messages");
     const linqBody = JSON.parse(String(linqCall[1].body));
     expect(linqBody.to).toEqual(["+14155551234"]);
@@ -171,6 +174,9 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     const t = convexTest({ schema, modules });
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResponse({ success: true, data: { web: [] } });
+      }
       if (url.includes("tokenfactory.nebius.com")) {
         return sseResponse([BOARD]);
       }
@@ -188,7 +194,7 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(await second.json()).toMatchObject({ ok: true, duplicate: true });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
 
     const view = await t.query(api.sessions.getByThread, {
       linqThreadId: "chat_abc",
@@ -206,6 +212,9 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResponse({ success: true, data: { web: [] } });
+      }
       if (url.includes("tokenfactory.nebius.com")) {
         return sseResponse([BOARD]);
       }
@@ -240,7 +249,7 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     expect(view?.events[1].text).toBe("No: Did that change the symptom?");
     expect(view?.events[1].channel).toBe("linq");
 
-    const nebiusCall = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const nebiusCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     const body = JSON.parse(String(nebiusCall[1].body));
     expect(
       body.messages.some((message: { content: string }) =>
@@ -248,7 +257,7 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
       ),
     ).toBe(true);
 
-    const linqCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    const linqCall = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
     const linqBody = JSON.parse(String(linqCall[1].body));
     expect(linqBody.message.parts[0].value).toContain(
       `${APP_URL}/s/${created.slug}`,
@@ -259,6 +268,9 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     const t = convexTest({ schema, modules });
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResponse({ success: true, data: { web: [] } });
+      }
       if (url.includes("tokenfactory.nebius.com")) {
         return sseResponse([BOARD]);
       }

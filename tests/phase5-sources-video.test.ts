@@ -50,14 +50,15 @@ describe("Phase 5 — source provenance and video guides", () => {
     expect(findCuratedVideo("Router light is red")).toBeNull();
   });
 
-  it("builds step source chips from manual, Luxor verification, and AI provenance", () => {
+  it("builds step source chips from manual, verification, and AI provenance", () => {
     const provenance = buildBoardProvenance({
       title: "Daikin E4 https://example.com/manual",
       manualTitle: "Daikin Manual",
+      manualExcerpt: "E4 Actuation of low pressure switch",
       events: [
         {
           role: "luxor",
-          text: "Error code E4: E4: outdoor unit fault",
+          text: "Error code E4: E4 Actuation of low pressure switch",
           luxorRunId: "sbx_real_123",
         },
       ],
@@ -73,16 +74,23 @@ describe("Phase 5 — source provenance and video guides", () => {
       label: "Daikin Manual",
       detail: "example.com",
       url: "https://example.com/manual",
+      excerpt: "E4 Actuation of low pressure switch",
     });
     expect(stepChips[1]).toMatchObject({
-      label: "Luxor Sandbox",
+      label: "FixFlow verification",
       detail: "verified Error code E4",
     });
+    expect(stepChips[2]).toMatchObject({ label: "AI guidance" });
 
     expect(sourceChipsFor("safety", provenance)[0]).toMatchObject({
       kind: "safety",
     });
-    expect(sourceChipsFor("receipt", provenance)[0]).toMatchObject({
+    const receiptChips = sourceChipsFor("receipt", provenance);
+    expect(receiptChips.map((chip) => chip.kind)).toEqual([
+      "manual",
+      "sandbox",
+    ]);
+    expect(receiptChips[1]).toMatchObject({
       kind: "sandbox",
       detail: "sbx_real_123",
     });

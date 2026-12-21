@@ -31,6 +31,16 @@ export type ScrapedManual = {
   markdown: string;
 };
 
+export type SourceSearchResult = {
+  url: string;
+  title?: string;
+  description?: string;
+};
+
+export type SourceSearchOptions = {
+  categories?: string[];
+};
+
 export type RunTurnInput = {
   symptom: string;
   safetyLevel: SafetyLevel;
@@ -40,10 +50,20 @@ export type RunTurnInput = {
 
 export type RunTurnAdapters = {
   scrapeUrl: (url: string) => Promise<ScrapedManual>;
+  searchSources?: (
+    query: string,
+    options?: SourceSearchOptions,
+  ) => Promise<SourceSearchResult[]>;
+  findVideoGuide?: (symptom: string) => Promise<VideoGuideRef | null>;
   generateBoard: (input: {
     messages: ChatMessage[];
     onToken?: (partial: string) => void;
   }) => Promise<string>;
+  verify?: (input: {
+    symptom: string;
+    history: HistoryEvent[];
+    manual?: ScrapedManual | null;
+  }) => Promise<VerificationContext | undefined>;
 };
 
 export type RunTurnResult = {
@@ -52,6 +72,7 @@ export type RunTurnResult = {
   safetyBlocked: boolean;
   scrapedUrl?: string;
   scrapedTitle?: string;
+  scrapedExcerpt?: string;
   video?: VideoGuideRef;
   scrapeError?: string;
   generationError?: string;
@@ -87,6 +108,163 @@ export function buildFallbackMarkup(safetyLevel: SafetyLevel): string {
   return `root = Board([safety, branch])
 safety = SafetyBanner(${JSON.stringify(level)}, ${JSON.stringify(message)})
 branch = DiagnosticBranch("What changed after the last step?", "Better", "Worse")`;
+}
+
+const ERROR_CODE_PATTERN = /\b([A-Z]{1,2}\d{1,2})\b/;
+const AUTO_SEARCH_CUE_PATTERN =
+  /\b(?:error|fault|code|manual|service|spec|specification|model|repair\s+guide|troubleshoot)\b/i;
+const BLOCKED_SOURCE_HOSTS = [
+  "youtube.com",
+  "youtu.be",
+  "facebook.com",
+  "instagram.com",
+  "tiktok.com",
+  "pinterest.com",
+  "reddit.com",
+  "justanswer.com",
+  "scribd.com",
+  "quora.com",
+  "google.com",
+];
+const SOURCE_STOP_WORDS = new Set([
+  "with",
+  "when",
+  "what",
+  "this",
+  "that",
+  "from",
+  "have",
+  "does",
+  "blinking",
+  "error",
+  "code",
+  "fault",
+  "manual",
+  "repair",
+  "guide",
+  "service",
+  "troubleshoot",
+]);
+
+export function shouldAutoSearchRepairSource(symptom: string): boolean {
+  return (
+    ERROR_CODE_PATTERN.test(symptom) || AUTO_SEARCH_CUE_PATTERN.test(symptom)
+  );
+}
+
+export function buildRepairSourceQuery(symptom: string): string {
+  const cleaned = symptom
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/\b(?:service\s+manual|repair\s+manual|manual)\b/i.test(cleaned)) {
+    return cleaned;
+  }
+  if (ERROR_CODE_PATTERN.test(cleaned)) return `${cleaned} service manual`;
+  return `${cleaned} repair manual`;
+}
+
+export function extractSourceExcerpt(
+  markdown: string,
+  symptom: string,
+): string | undefined {
+  const lines = markdown
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^[#>*\-\s|]+/, "")
+        .replace(/\|/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return undefined;
+
+  const code = symptom.match(ERROR_CODE_PATTERN)?.[1];
+  const codeLine = code
+    ? lines.find((line) =>
+        new RegExp(`\\b${code}\\b`, "i").test(line),
+      )
+    : undefined;
+  const selected =
+    codeLine ?? lines.find((line) => line.length >= 24) ?? lines[0];
+  return selected.slice(0, 220);
+}
+
+function isBlockedSourceHost(hostname: string): boolean {
+  return BLOCKED_SOURCE_HOSTS.some(
+    (host) => hostname === host || hostname.endsWith(`.${host}`),
+  );
+}
+
+function scoreRepairSource(
+  result: SourceSearchResult,
+  symptom: string,
+): number {
+  let url: URL;
+  try {
+    url = new URL(result.url);
+  } catch {
+    return Number.NEGATIVE_INFINITY;
+  }
+  const hostname = url.hostname.replace(/^www\./, "").toLowerCase();
+  if (isBlockedSourceHost(hostname)) return Number.NEGATIVE_INFINITY;
+
+  const title = result.title?.trim() ?? "";
+  const description = result.description?.trim() ?? "";
+  const combined = `${title} ${url.pathname} ${description}`.toLowerCase();
+  let score = 0;
+
+  if (/\.pdf(?:$|[?#])/i.test(url.href)) score += 5;
+  if (/(manual|service|handbook|datasheet|specification)/i.test(combined)) {
+    score += 3;
+  }
+  if (/(error|fault|troubleshoot|diagnostic|repair)/i.test(combined)) {
+    score += 2;
+  }
+
+  const tokens = symptom
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 4 && !SOURCE_STOP_WORDS.has(token));
+  for (const token of tokens) {
+    if (hostname.includes(token) || combined.includes(token)) score += 2;
+  }
+
+  const code = symptom.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase();
+  if (code && combined.includes(code)) score += 2;
+
+  return score;
+}
+
+export function pickRepairSource(
+  results: SourceSearchResult[],
+  symptom: string,
+): SourceSearchResult | null {
+  let best: SourceSearchResult | null = null;
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const result of results) {
+    const score = scoreRepairSource(result, symptom);
+    if (score > bestScore) {
+      best = result;
+      bestScore = score;
+    }
+  }
+  return Number.isFinite(bestScore) ? best : null;
+}
+
+export function rankRepairSources(
+  results: SourceSearchResult[],
+  symptom: string,
+): SourceSearchResult[] {
+  return results
+    .map((result) => ({
+      result,
+      score: scoreRepairSource(result, symptom),
+    }))
+    .filter((entry) => Number.isFinite(entry.score))
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.result);
 }
 
 export function ensureReceipt(
@@ -237,37 +415,108 @@ export async function runTurn(
 
   let scrapedUrl: string | undefined;
   let scrapedTitle: string | undefined;
+  let scrapedExcerpt: string | undefined;
   let scrapeError: string | undefined;
+  let scrapedManual: ScrapedManual | undefined;
   let videoGuide: VideoGuideRef | undefined =
     findCuratedVideo(input.symptom) ?? undefined;
   const directVideo = extractVideoLinks(input.symptom)[0];
   if (directVideo) videoGuide = directVideo;
+  let manualVideoFound = false;
+
+  const isFirstTurn = !input.history.some((event) => event.role === "agent");
+  const videoDiscoveryPromise =
+    adapters.findVideoGuide && !directVideo && isFirstTurn
+      ? adapters.findVideoGuide(input.symptom).catch(() => null)
+      : Promise.resolve(null);
+
+  const applyManual = (manual: ScrapedManual, fallbackUrl: string) => {
+    const resolvedUrl = manual.url || fallbackUrl;
+    scrapedManual = manual;
+    scrapedUrl = resolvedUrl;
+    scrapedTitle = manual.title?.trim() || undefined;
+    scrapedExcerpt = extractSourceExcerpt(manual.markdown, input.symptom);
+    const manualVideo = extractVideoLinks(manual.markdown)[0];
+    if (manualVideo) {
+      videoGuide = manualVideo;
+      manualVideoFound = true;
+    }
+    messages.push({
+      role: "user",
+      content: buildManualContextMessage({
+        url: resolvedUrl,
+        title: manual.title,
+        markdown: manual.markdown,
+      }),
+    });
+  };
 
   const url = detectFirstUrl(input.symptom);
   if (url) {
     try {
       const manual = await adapters.scrapeUrl(url);
-      scrapedUrl = manual.url || url;
-      scrapedTitle = manual.title?.trim() || undefined;
-      const manualVideo = extractVideoLinks(manual.markdown)[0];
-      if (manualVideo) videoGuide = manualVideo;
-      messages.push({
-        role: "user",
-        content: buildManualContextMessage({
-          url: scrapedUrl,
-          title: manual.title,
-          markdown: manual.markdown,
-        }),
-      });
+      applyManual(manual, url);
+    } catch (error) {
+      scrapeError = error instanceof Error ? error.message : String(error);
+    }
+  } else if (
+    adapters.searchSources &&
+    shouldAutoSearchRepairSource(input.symptom) &&
+    !input.history.some((event) => event.role === "agent")
+  ) {
+    try {
+      const errorCode = input.symptom.match(ERROR_CODE_PATTERN)?.[1];
+      const results = await adapters.searchSources(
+        buildRepairSourceQuery(input.symptom),
+      );
+      const candidates = rankRepairSources(results, input.symptom).slice(0, 3);
+      for (const candidate of candidates) {
+        try {
+          const manual = await adapters.scrapeUrl(candidate.url);
+          if (!manual.markdown.trim()) continue;
+          if (
+            errorCode &&
+            !new RegExp(`\\b${errorCode}\\b`, "i").test(manual.markdown)
+          ) {
+            continue;
+          }
+          if (!manual.title && candidate.title) {
+            manual.title = candidate.title;
+          }
+          applyManual(manual, candidate.url);
+          break;
+        } catch (error) {
+          scrapeError =
+            error instanceof Error ? error.message : String(error);
+        }
+      }
     } catch (error) {
       scrapeError = error instanceof Error ? error.message : String(error);
     }
   }
 
-  if (input.verification) {
+  const discoveredVideo = await videoDiscoveryPromise;
+  if (discoveredVideo && !manualVideoFound) {
+    videoGuide = discoveredVideo;
+  }
+
+  let verification = input.verification;
+  if (!verification && adapters.verify) {
+    try {
+      verification = await adapters.verify({
+        symptom: input.symptom,
+        history: input.history,
+        manual: scrapedManual ?? null,
+      });
+    } catch {
+      verification = undefined;
+    }
+  }
+
+  if (verification) {
     messages.push({
       role: "user",
-      content: buildVerificationContextMessage(input.verification),
+      content: buildVerificationContextMessage(verification),
     });
   }
 
@@ -279,8 +528,8 @@ export async function runTurn(
   }
 
   const withExtras = (markup: string) => {
-    const withReceipt = input.verification
-      ? ensureReceipt(markup, input.verification)
+    const withReceipt = verification
+      ? ensureReceipt(markup, verification)
       : markup;
     return ensureVideo(withReceipt, videoGuide);
   };
@@ -295,6 +544,7 @@ export async function runTurn(
         safetyBlocked: false,
         scrapedUrl,
         scrapedTitle,
+        scrapedExcerpt,
         video: videoGuide,
         scrapeError,
       };
@@ -305,6 +555,7 @@ export async function runTurn(
       safetyBlocked: false,
       scrapedUrl,
       scrapedTitle,
+      scrapedExcerpt,
       video: videoGuide,
       scrapeError,
     };
@@ -315,6 +566,7 @@ export async function runTurn(
       safetyBlocked: false,
       scrapedUrl,
       scrapedTitle,
+      scrapedExcerpt,
       video: videoGuide,
       scrapeError,
       generationError: error instanceof Error ? error.message : String(error),

@@ -11,6 +11,7 @@
 import type * as actions from "../actions.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
+import type * as luxorNode from "../luxorNode.js";
 import type * as sessions from "../sessions.js";
 
 import type {
@@ -23,6 +24,7 @@ declare const fullApi: ApiFromModules<{
   actions: typeof actions;
   http: typeof http;
   lib: typeof lib;
+  luxorNode: typeof luxorNode;
   sessions: typeof sessions;
 }>;
 

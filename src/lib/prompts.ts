@@ -1,3 +1,22 @@
+import type { ChatMessage } from "./nebius";
+
+export const VERIFICATION_PLANNER_SYSTEM_PROMPT = `You design small, deterministic Python verification scripts for FixFlow. The script will run in a fresh verification sandbox and its stdout becomes a receipt shown to the user.
+
+Respond ONLY with a single JSON object. No markdown fences, no prose.
+Either:
+{"needed": true, "label": "short receipt label", "code": "python3 script"}
+or:
+{"needed": false}
+
+Rules:
+1. Only propose verification when the fact can be computed from numbers in the symptom or directly asserted from the provided manual text.
+2. Never invent error-code meanings, specs, page numbers, or citations. If the manual does not contain the fact, return {"needed": false}.
+3. For manual-backed checks, embed the relevant manual excerpt and source URL, assert the fact appears in the excerpt, and print the matched line plus source URL.
+4. For calculations or unit conversions, compute from the symptom numbers and print the result.
+5. Python 3 standard library only (for example json, math, re, decimal). No network, file I/O, environment access, subprocesses, or external packages.
+6. Keep the script under 2000 characters and print one concise line. Use assertions so a failed check exits non-zero.
+7. Never include secrets or personal data.`;
+
 export const FIXFLOW_SYSTEM_PROMPT = `You are FixFlow, a careful repair copilot that helps a non-expert diagnose and fix household devices and appliances.
 
 Respond ONLY with valid OpenUI Lang code. Do not wrap it in prose or markdown fences.
@@ -25,7 +44,7 @@ Rules:
 1. SafetyBanner level must be "safe", "caution", or "call_pro".
 2. If the symptom involves gas, smoke, burning, mains/high-voltage wiring, structural risk, or another serious hazard, set level to "call_pro", tell the user to stop and contact a licensed technician, and do NOT include DIY DiagnosticBranch steps.
 3. Ask AT MOST one DiagnosticBranch yes/no question per turn, with short thumb-friendly labels.
-4. Use ToolsChecklist for tools and parts, StepTimer for timed waits, and VerifyReceipt only for values verified in Luxor Sandbox.
+4. Use ToolsChecklist for tools and parts, StepTimer for timed waits, and VerifyReceipt only for values verified by FixFlow.
 5. Never invent a sandboxId. Only show a VerifyReceipt when a real sandboxId is provided in context.
 6. Include at most one VideoGuide, and ONLY when a real video URL is supplied in the context below. Use the exact URL provided; never invent, guess, or search for video URLs.
 7. Ground recommendations in any provided manual context. The UI automatically displays the source of each step, so do not fabricate citations, page numbers, or quotes.
@@ -45,7 +64,7 @@ export function buildVerificationContextMessage(input: {
   value: string;
   sandboxId: string;
 }): string {
-  return `Luxor Sandbox verification result:
+  return `Verification result:
 label: ${input.label}
 value: ${input.value}
 sandboxId: ${input.sandboxId}
@@ -64,4 +83,36 @@ title: ${input.title}
 url: ${input.url}
 ${noteLine}
 Include VideoGuide(${JSON.stringify(input.title)}, ${JSON.stringify(input.url)}, ${JSON.stringify(input.note ?? "")}) in the board. Use this exact URL; never invent video URLs.`;
+}
+
+export function buildVerificationPlannerMessages(input: {
+  symptom: string;
+  history?: Array<{ role: string; text: string }>;
+  manual?: { url: string; title?: string; markdown: string } | null;
+}): ChatMessage[] {
+  const recentHistory = (input.history ?? [])
+    .slice(-6)
+    .map((event) => `${event.role}: ${event.text}`)
+    .join("\n");
+  const manualContext = input.manual
+    ? `Manual source URL: ${input.manual.url}
+Manual title: ${input.manual.title || "(untitled)"}
+Manual text (truncated):
+${input.manual.markdown.slice(0, 6000)}`
+    : "No manual text was provided.";
+
+  return [
+    { role: "system", content: VERIFICATION_PLANNER_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `Symptom: ${input.symptom}
+
+Recent conversation:
+${recentHistory || "(none)"}
+
+${manualContext}
+
+Return the JSON verification plan now.`,
+    },
+  ];
 }

@@ -2,23 +2,61 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, type ActionCtx } from "./_generated/server";
-import { createFirecrawlScraper } from "../src/lib/firecrawl";
 import {
-  buildVerificationRequest,
-  createLuxorVerifier,
-} from "../src/lib/luxor";
+  createFirecrawlScraper,
+  createFirecrawlSearcher,
+} from "../src/lib/firecrawl";
+import { createLuxorVerifier } from "../src/lib/luxor";
+import {
+  createMonidClient,
+  createMonidVideoFinder,
+} from "../src/lib/monid";
 import { createNebiusClient } from "../src/lib/nebius";
 import {
   extractBranchQuestion,
   runTurn,
-  type RunTurnAdapters,
+  type HistoryEvent,
+  type ScrapedManual,
   type VerificationContext,
 } from "../src/lib/orchestrator";
+import {
+  planVerificationRequest,
+  type VerificationPlanGenerator,
+} from "../src/lib/verification";
 
-function buildAdapters(): RunTurnAdapters {
-  const scrapeUrl = createFirecrawlScraper({
-    apiKey: process.env.FIRECRAWL_API_KEY ?? "",
-  });
+function buildAdapters() {
+  const firecrawlKey = process.env.FIRECRAWL_API_KEY ?? "";
+  const monidKey = process.env.MONID_API_KEY ?? "";
+  const firecrawlScrape = createFirecrawlScraper({ apiKey: firecrawlKey });
+  const firecrawlSearch = createFirecrawlSearcher({ apiKey: firecrawlKey });
+  const monid = monidKey ? createMonidClient({ apiKey: monidKey }) : null;
+
+  const scrapeUrl = async (url: string) => {
+    try {
+      return await firecrawlScrape(url);
+    } catch (error) {
+      if (!monid) throw error;
+      return monid.fetchPage(url);
+    }
+  };
+
+  const searchSources = async (
+    query: string,
+    options?: { categories?: string[] },
+  ) => {
+    try {
+      const results = await firecrawlSearch(query, options);
+      if (results.length > 0 || !monid) return results;
+    } catch (error) {
+      if (!monid) throw error;
+    }
+    return monid ? monid.searchWeb(query) : [];
+  };
+
+  const findVideoGuide = monidKey
+    ? createMonidVideoFinder({ apiKey: monidKey })
+    : undefined;
+
   const nebius = createNebiusClient({
     apiKey: process.env.NEBIUS_API_KEY ?? "",
     model: process.env.NEBIUS_MODEL ?? "",
@@ -27,24 +65,72 @@ function buildAdapters(): RunTurnAdapters {
 
   return {
     scrapeUrl,
-    generateBoard: (input) => nebius.generateBoard(input),
+    searchSources,
+    findVideoGuide,
+    generateBoard: (input: Parameters<typeof nebius.generateBoard>[0]) =>
+      nebius.generateBoard(input),
+    generateVerificationPlan: (messages: Parameters<typeof nebius.generateVerificationPlan>[0]["messages"]) =>
+      nebius.generateVerificationPlan({ messages }),
   };
 }
 
 async function maybeVerify(
   ctx: ActionCtx,
   sessionId: Id<"sessions">,
-  text: string,
   channel: "web" | "linq",
+  input: {
+    symptom: string;
+    history: HistoryEvent[];
+    manual?: ScrapedManual | null;
+    generatePlan: VerificationPlanGenerator;
+  },
 ): Promise<VerificationContext | undefined> {
+  const directLuxor = Boolean(
+    (process.env.LUXOR_API_KEY ?? process.env.LUXORAI_API_KEY ?? "").trim(),
+  );
   const workerUrl = process.env.LUXOR_WORKER_URL ?? "";
-  if (!workerUrl) return undefined;
-  const request = buildVerificationRequest(text);
+  if (!directLuxor && !workerUrl) return undefined;
+
+  const request = await planVerificationRequest(
+    {
+      symptom: input.symptom,
+      history: input.history,
+      manual: input.manual,
+    },
+    { generatePlan: input.generatePlan },
+  );
   if (!request) return undefined;
 
   try {
-    const verify = createLuxorVerifier({ workerUrl });
-    const receipt = await verify(request);
+    const receipt = directLuxor
+      ? await (async () => {
+          const result = await ctx.runAction(internal.luxorNode.verifySandbox, {
+            label: request.label,
+            code: request.code,
+          });
+          const stdout = result.stdout.trim();
+          const stderr = result.stderr.trim();
+          if (result.exitCode !== 0) {
+            throw new Error(
+              `Luxor verification failed (exit ${result.exitCode})${stderr ? `: ${stderr}` : ""}`,
+            );
+          }
+          if (!result.sandboxId) {
+            throw new Error("Luxor verification returned no sandbox_id");
+          }
+          if (!stdout) {
+            throw new Error("Luxor verification produced no output");
+          }
+          return {
+            label: result.label || request.label,
+            value: stdout,
+            sandboxId: result.sandboxId,
+            exitCode: result.exitCode,
+            stdout,
+            stderr,
+          };
+        })()
+      : await createLuxorVerifier({ workerUrl })(request);
     await ctx.runMutation(internal.sessions.appendEvent, {
       sessionId,
       role: "luxor",
@@ -86,16 +172,7 @@ export const startDiagnosis = action({
 
     try {
       const channel = view.session.source === "linq" ? "linq" : "web";
-      const verification =
-        view.session.safetyLevel === "call_pro"
-          ? undefined
-          : await maybeVerify(
-              ctx,
-              args.sessionId,
-              view.session.title,
-              channel,
-            );
-
+      const adapters = buildAdapters();
       const result = await runTurn(
         {
           symptom: view.session.title,
@@ -104,9 +181,28 @@ export const startDiagnosis = action({
             role: event.role,
             text: event.text,
           })),
-          verification,
         },
-        buildAdapters(),
+        {
+          scrapeUrl: adapters.scrapeUrl,
+          searchSources: adapters.searchSources,
+          findVideoGuide: adapters.findVideoGuide,
+          generateBoard: adapters.generateBoard,
+          verify: async (verifyInput) => {
+            const latestUser = [...verifyInput.history]
+              .reverse()
+              .find((event) => event.role === "user")?.text;
+            const verifyText =
+              latestUser && !verifyInput.symptom.includes(latestUser)
+                ? `${verifyInput.symptom} ${latestUser}`
+                : verifyInput.symptom;
+            return maybeVerify(ctx, args.sessionId, channel, {
+              symptom: verifyText,
+              history: verifyInput.history,
+              manual: verifyInput.manual,
+              generatePlan: adapters.generateVerificationPlan,
+            });
+          },
+        },
       );
 
       const agentText =
@@ -122,6 +218,7 @@ export const startDiagnosis = action({
         advanceStep: false,
         manualUrl: result.scrapedUrl,
         manualTitle: result.scrapedTitle,
+        manualExcerpt: result.scrapedExcerpt,
       });
 
       return {
@@ -178,24 +275,34 @@ export const submitBranch = action({
         { role: "user" as const, text: branchText },
       ];
 
-      const verification =
-        view.session.safetyLevel === "call_pro"
-          ? undefined
-          : await maybeVerify(
-              ctx,
-              args.sessionId,
-              `${view.session.title} ${branchText}`,
-              channel,
-            );
-
+      const adapters = buildAdapters();
       const result = await runTurn(
         {
           symptom: view.session.title,
           safetyLevel: view.session.safetyLevel,
           history,
-          verification,
         },
-        buildAdapters(),
+        {
+          scrapeUrl: adapters.scrapeUrl,
+          searchSources: adapters.searchSources,
+          findVideoGuide: adapters.findVideoGuide,
+          generateBoard: adapters.generateBoard,
+          verify: async (verifyInput) => {
+            const latestUser = [...verifyInput.history]
+              .reverse()
+              .find((event) => event.role === "user")?.text;
+            const verifyText =
+              latestUser && !verifyInput.symptom.includes(latestUser)
+                ? `${verifyInput.symptom} ${latestUser}`
+                : verifyInput.symptom;
+            return maybeVerify(ctx, args.sessionId, channel, {
+              symptom: verifyText,
+              history: verifyInput.history,
+              manual: verifyInput.manual,
+              generatePlan: adapters.generateVerificationPlan,
+            });
+          },
+        },
       );
 
       const agentText =
@@ -211,6 +318,7 @@ export const submitBranch = action({
         advanceStep: true,
         manualUrl: result.scrapedUrl,
         manualTitle: result.scrapedTitle,
+        manualExcerpt: result.scrapedExcerpt,
       });
 
       return {

@@ -45,6 +45,26 @@ describe("Phase 2 — system prompt and orchestrator", () => {
     expect(isLikelyValidBoard("Here is a long explanation...")).toBe(false);
   });
 
+  it("synthesizes a canonical root when the model omits Board([...])", () => {
+    const rootless = `safety = SafetyBanner("call_pro", "Stop and call a licensed technician.")
+branch = DiagnosticBranch("Did it reset?", "Yes", "No", "Press reset once.")`;
+
+    const normalized = normalizeMarkup(rootless);
+    expect(normalized.split("\n")[0]).toBe(
+      "root = Board([safety, branch])",
+    );
+    expect(isLikelyValidBoard(normalized)).toBe(true);
+
+    const withProse = `Here is your board:
+
+\`\`\`openui-lang
+${VALID_BOARD}
+\`\`\`
+
+Stay safe.`;
+    expect(normalizeMarkup(withProse)).toBe(VALID_BOARD);
+  });
+
   it("runs a normal turn with the system prompt and conversation history (T3)", async () => {
     const scrapeUrl = vi.fn();
     const generateBoard = vi.fn(async () => VALID_BOARD);

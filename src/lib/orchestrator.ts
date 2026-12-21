@@ -2,6 +2,7 @@ import {
   canonicalizeBoardMarkup,
   extractBranch,
   extractBranchQuestion,
+  normalizeBoardText,
   stripVideoGuides,
 } from "./board";
 import type { ChatMessage } from "./nebius";
@@ -80,12 +81,7 @@ export type RunTurnResult = {
 };
 
 export function normalizeMarkup(raw: string): string {
-  let text = raw.trim();
-  const fence = text.match(/^```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)\n?```$/);
-  if (fence) {
-    text = fence[1].trim();
-  }
-  return text;
+  return normalizeBoardText(raw);
 }
 
 export function isLikelyValidBoard(markup: string): boolean {

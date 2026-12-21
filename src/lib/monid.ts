@@ -163,6 +163,17 @@ const VIDEO_STOP_WORDS = new Set([
   "no",
   "ok",
   "okay",
+  "change",
+  "changed",
+  "symptom",
+  "compare",
+  "device",
+  "behaves",
+  "behaved",
+  "started",
+  "last",
+  "step",
+  "now",
 ]);
 
 async function runMonid<T>({

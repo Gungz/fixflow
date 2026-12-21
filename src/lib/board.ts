@@ -20,6 +20,56 @@ function orderIndex(type: BoardComponentType): number {
 }
 
 /**
+ * Models occasionally omit the `root = Board([...])` statement and emit only
+ * component assignments. Synthesize a canonical root so valid components still
+ * render instead of falling back to a generic board.
+ */
+export function normalizeBoardText(raw: string): string {
+  let text = raw.trim();
+  const fence = text.match(/```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)```/);
+  if (fence) {
+    text = fence[1].trim();
+  }
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line === "" ||
+        /^root\s*=\s*Board\s*\(/.test(line) ||
+        COMPONENT_STATEMENT_PATTERN.test(line),
+    );
+  return ensureRootBoard(lines.join("\n").trim());
+}
+
+export function ensureRootBoard(raw: string): string {
+  const markup = raw.trim();
+  if (!markup || ROOT_PATTERN.test(markup)) return markup;
+
+  const statements: Array<{
+    name: string;
+    type: BoardComponentType;
+  }> = [];
+  for (const line of markup.split(/\r?\n/)) {
+    const match = line.trim().match(COMPONENT_STATEMENT_PATTERN);
+    if (!match) continue;
+    statements.push({
+      name: match[1],
+      type: match[2] as BoardComponentType,
+    });
+  }
+  if (statements.length === 0) return markup;
+
+  const ordered = [...statements].sort(
+    (a, b) => orderIndex(a.type) - orderIndex(b.type),
+  );
+  return [
+    `root = Board([${ordered.map((statement) => statement.name).join(", ")}])`,
+    markup,
+  ].join("\n");
+}
+
+/**
  * Keep the board layout predictable regardless of model output order:
  * safety -> current question -> tools -> timed step -> verification -> video.
  * Duplicate component types are dropped (the first one in the root wins).

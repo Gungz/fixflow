@@ -44,10 +44,57 @@ button:disabled {
   opacity: 0.55;
 }
 
+a,
+button,
+textarea,
+input {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(15, 118, 110, 0.18);
+}
+
+:where(a, button, textarea, input):focus-visible {
+  outline: 3px solid var(--ff-accent);
+  outline-offset: 2px;
+}
+
+.ff-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ff-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ff-ink);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-160%);
+}
+
+.ff-skip-link:focus {
+  transform: translateY(0);
+}
+
 .ff-shell {
   width: min(720px, 100%);
   margin: 0 auto;
   padding: 24px 16px 64px;
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(64px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
 }
 
 .ff-hero h1,
@@ -55,6 +102,20 @@ button:disabled {
   margin: 8px 0;
   font-size: clamp(1.6rem, 5vw, 2.3rem);
   line-height: 1.15;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.ff-hero p,
+.ff-hint,
+.ff-share,
+.ff-status,
+.ff-events li,
+.ff-safety p,
+.ff-branch p,
+.ff-timer p,
+.ff-video p {
+  text-wrap: pretty;
 }
 
 .ff-hero p,
@@ -108,6 +169,13 @@ button:disabled {
   transition: background 120ms ease, transform 120ms ease;
 }
 
+.ff-start-form button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .ff-start-form button:hover:not(:disabled),
 .ff-branch-buttons button:hover:not(:disabled),
 .ff-timer-controls button:hover:not(:disabled) {
@@ -143,6 +211,11 @@ button:disabled {
   text-decoration: none;
 }
 
+.ff-brand:hover,
+.ff-brand:focus-visible {
+  text-decoration: underline;
+}
+
 .ff-share code {
   word-break: break-all;
 }
@@ -159,6 +232,13 @@ button:disabled {
   border: 2px solid var(--ff-safe);
   background: #ecfdf5;
   box-shadow: var(--ff-shadow);
+}
+
+.ff-safety h2 {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.3;
+  text-wrap: balance;
 }
 
 .ff-safety p {
@@ -190,9 +270,14 @@ button:disabled {
   box-shadow: var(--ff-shadow);
 }
 
-.ff-branch h3,
-.ff-timer h3 {
+.ff-branch h2,
+.ff-timer h2,
+.ff-video h2 {
   margin: 0 0 10px;
+  font-size: 1.08rem;
+  line-height: 1.3;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .ff-branch-buttons {
@@ -218,6 +303,10 @@ button:disabled {
   font-weight: 600;
 }
 
+.ff-branch-error {
+  margin-top: 10px;
+}
+
 .ff-spinner {
   display: inline-block;
   flex: none;
@@ -236,8 +325,22 @@ button:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
   .ff-spinner {
     animation: none;
+  }
+
+  .ff-branch-buttons button:active:not(:disabled),
+  .ff-start-form button:active:not(:disabled) {
+    transform: none;
   }
 }
 
@@ -250,15 +353,27 @@ button:disabled {
 }
 
 .ff-tools li {
+  min-height: 44px;
+}
+
+.ff-tool-row {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-height: 44px;
+  cursor: pointer;
+}
+
+.ff-tools-empty {
+  margin: 0;
+  color: var(--ff-muted);
 }
 
 .ff-tools input {
   width: 22px;
   height: 22px;
+  flex: none;
 }
 
 .ff-timer-clock {
@@ -294,8 +409,7 @@ button:disabled {
   letter-spacing: 0.02em;
 }
 
-.ff-receipt figcaption::before {
-  content: "✓";
+.ff-receipt-check {
   display: inline-grid;
   place-items: center;
   width: 18px;
@@ -315,13 +429,21 @@ button:disabled {
   margin: 8px 0;
 }
 
+.ff-receipt-row span,
+.ff-receipt-row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ff-receipt-sandbox {
   display: inline-block;
+  max-width: 100%;
   padding: 2px 6px;
   border-radius: 6px;
   background: #f1f5f9;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.8rem;
+  overflow-wrap: anywhere;
 }
 
 .ff-board-fallback,
@@ -336,6 +458,12 @@ button:disabled {
 
 .ff-events {
   margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+
+.ff-events li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1.5em;
 }
 
 .ff-events h2 {
@@ -367,7 +495,7 @@ button:disabled {
 }
 
 .ff-source-label {
-  font-size: 0.64rem;
+  font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -389,7 +517,7 @@ button:disabled {
   padding: 4px 9px;
   border: 1px solid transparent;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   font-weight: 650;
   line-height: 1.2;
   text-decoration: none;
@@ -437,7 +565,7 @@ a.ff-source-chip:hover {
 .ff-source-excerpt {
   flex-basis: 100%;
   color: var(--ff-muted);
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   line-height: 1.45;
 }
 
@@ -482,13 +610,13 @@ a.ff-source-chip:hover {
 .ff-video-kicker {
   margin: 0 0 4px;
   color: #be185d;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-.ff-video h3 {
+.ff-video h2 {
   margin: 0 0 6px;
 }
 
@@ -511,7 +639,7 @@ a.ff-source-chip:hover {
   width: 100%;
   height: 100%;
   border: 0;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .ff-video-foot {

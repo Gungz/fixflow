@@ -17,12 +17,19 @@ export function VerifyReceiptView({
   const actions = useBoardActions();
   return (
     <figure className="ff-receipt">
-      <figcaption>Verified by FixFlow</figcaption>
+      <figcaption>
+        <span className="ff-receipt-check" aria-hidden="true">
+          ✓
+        </span>
+        Verified by FixFlow
+      </figcaption>
       <div className="ff-receipt-row">
         <span>{label}</span>
         <strong>{String(value)}</strong>
       </div>
-      <code className="ff-receipt-sandbox">{sandboxId}</code>
+      <code className="ff-receipt-sandbox" translate="no">
+        {sandboxId}
+      </code>
       <SourceFooter role="receipt" provenance={actions?.provenance} />
     </figure>
   );

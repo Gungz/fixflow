@@ -27,22 +27,28 @@ export function ToolsChecklistView({ items }: { items: string[] }) {
   return (
     <fieldset className="ff-tools">
       <legend>Tools &amp; parts</legend>
-      <ul>
-        {items.map((item, index) => {
-          const id = `${baseId}-tool-${index}`;
-          return (
-            <li key={item}>
-              <input
-                id={id}
-                type="checkbox"
-                checked={checked.includes(item)}
-                onChange={() => toggle(item)}
-              />
-              <label htmlFor={id}>{item}</label>
-            </li>
-          );
-        })}
-      </ul>
+      {items.length === 0 ? (
+        <p className="ff-tools-empty">No tools or parts needed.</p>
+      ) : (
+        <ul>
+          {items.map((item, index) => {
+            const id = `${baseId}-tool-${index}`;
+            return (
+              <li key={`${item}-${index}`}>
+                <label className="ff-tool-row" htmlFor={id}>
+                  <input
+                    id={id}
+                    type="checkbox"
+                    checked={checked.includes(item)}
+                    onChange={() => toggle(item)}
+                  />
+                  <span>{item}</span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <SourceFooter role="step" provenance={actions?.provenance} />
     </fieldset>
   );

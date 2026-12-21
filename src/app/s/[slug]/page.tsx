@@ -30,14 +30,25 @@ function SessionInner() {
   const submitBranch = useAction(api.actions.submitBranch);
 
   if (view === undefined) {
-    return <p className="ff-status">Loading repair board…</p>;
+    return (
+      <main id="main" className="ff-shell">
+        <p className="ff-status" role="status" aria-live="polite">
+          Loading repair board…
+        </p>
+      </main>
+    );
   }
 
   if (view === null) {
     return (
-      <p className="ff-error" role="alert">
-        Repair board not found.
-      </p>
+      <main id="main" className="ff-shell">
+        <p className="ff-error" role="alert">
+          Repair board not found.{" "}
+          <Link className="ff-brand" href="/">
+            Start a new diagnosis
+          </Link>
+        </p>
+      </main>
     );
   }
 
@@ -63,14 +74,14 @@ function SessionInner() {
   }
 
   return (
-    <main className="ff-shell">
+    <main id="main" className="ff-shell">
       <header className="ff-topbar">
         <Link className="ff-brand" href="/">
           FixFlow
         </Link>
         <h1>{session.title}</h1>
         <p className="ff-share">
-          Shareable board: <code>/s/{session.slug}</code>
+          Shareable board: <code translate="no">/s/{session.slug}</code>
         </p>
       </header>
 

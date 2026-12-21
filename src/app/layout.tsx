@@ -11,13 +11,18 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0f766e",
+  themeColor: "#f5f7fa",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <a className="ff-skip-link" href="#main">
+          Skip to main content
+        </a>
+        {children}
+      </body>
     </html>
   );
 }

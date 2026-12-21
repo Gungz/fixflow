@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 export type CreateSessionInput = {
   symptom: string;
@@ -21,6 +21,21 @@ export function NewSessionForm({ createSession }: NewSessionFormProps) {
   const [symptom, setSymptom] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+
+  useEffect(() => {
+    if (!symptom.trim() || submitting) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [symptom, submitting]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,24 +61,36 @@ export function NewSessionForm({ createSession }: NewSessionFormProps) {
   }
 
   return (
-    <form className="ff-start-form" onSubmit={handleSubmit}>
-      <label htmlFor="symptom">What&apos;s broken?</label>
+    <form
+      className="ff-start-form"
+      onSubmit={handleSubmit}
+      aria-busy={submitting}
+    >
+      <label htmlFor="symptom">What&apos;s Broken?</label>
       <textarea
         id="symptom"
         name="symptom"
         rows={3}
         value={symptom}
         onChange={(event) => setSymptom(event.target.value)}
-        placeholder="e.g. Daikin AC blinking E4, or paste a manual URL"
+        placeholder="e.g. Daikin AC blinking E4, or paste a manual URL…"
+        autoComplete="off"
         disabled={submitting}
       />
       {error ? (
-        <p className="ff-error" role="alert">
+        <p className="ff-error" role="alert" tabIndex={-1} ref={errorRef}>
           {error}
         </p>
       ) : null}
       <button type="submit" disabled={submitting}>
-        {submitting ? "Starting…" : "Start diagnosis"}
+        {submitting ? (
+          <>
+            <span className="ff-spinner" aria-hidden="true" />
+            Starting…
+          </>
+        ) : (
+          "Start Diagnosis"
+        )}
       </button>
     </form>
   );

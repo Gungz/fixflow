@@ -35,8 +35,9 @@ export function ConvexGate({ children }: { children: ReactNode }) {
       <div className="ff-setup" role="status">
         <strong>Backend not configured yet.</strong>
         <p>
-          Add <code>NEXT_PUBLIC_CONVEX_URL</code> to <code>.env.local</code>{" "}
-          and run <code>npx convex dev</code> to create or link a Convex
+          Add <code translate="no">NEXT_PUBLIC_CONVEX_URL</code> to{" "}
+          <code translate="no">.env.local</code> and run{" "}
+          <code translate="no">npx convex dev</code> to create or link a Convex
           deployment.
         </p>
       </div>
@@ -44,7 +45,11 @@ export function ConvexGate({ children }: { children: ReactNode }) {
   }
 
   if (!client) {
-    return <p className="ff-status">Connecting to FixFlow…</p>;
+    return (
+      <p className="ff-status" role="status" aria-live="polite">
+        Connecting to FixFlow…
+      </p>
+    );
   }
 
   return <ConvexProvider client={client}>{children}</ConvexProvider>;

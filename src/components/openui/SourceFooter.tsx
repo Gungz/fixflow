@@ -139,14 +139,17 @@ export function SourceFooter({
               target="_blank"
               rel="noreferrer"
               title={title}
+              aria-label={`${title} (opens in new tab)`}
             >
               {content}
+              <span className="ff-sr-only"> (opens in new tab)</span>
             </a>
           ) : (
             <span
               key={`${source.kind}-${index}`}
               className={`ff-source-chip ff-source-${source.kind}`}
               title={title}
+              aria-label={title}
             >
               {content}
             </span>

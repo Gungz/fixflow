@@ -29,7 +29,7 @@ export function SafetyBannerView({
       data-level={level}
       className={`ff-safety ff-safety-${level}`}
     >
-      <strong>{heading}</strong>
+      <h2>{heading}</h2>
       <p>{message}</p>
       {level === "call_pro" ? (
         <p>Do not continue DIY steps. Contact a licensed professional.</p>

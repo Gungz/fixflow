@@ -25,10 +25,10 @@ function HomeInner() {
 
 export default function Home() {
   return (
-    <main className="ff-shell">
+    <main id="main" className="ff-shell">
       <header className="ff-hero">
         <p className="ff-kicker">FixFlow</p>
-        <h1>Text the symptom. Get a live repair board.</h1>
+        <h1>Text the Symptom. Get a Live Repair Board.</h1>
         <p>
           Describe what&apos;s broken or paste a manual URL. FixFlow turns it
           into one-tap diagnostic steps with safety checks and verified specs.

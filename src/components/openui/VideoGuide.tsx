@@ -24,7 +24,7 @@ export function VideoGuideView({
     <section className="ff-video" aria-label="Video guide">
       <header className="ff-video-head">
         <p className="ff-video-kicker">Video guide</p>
-        <h3>{title}</h3>
+        <h2>{title}</h2>
         {note ? <p className="ff-video-note">{note}</p> : null}
       </header>
 
@@ -37,6 +37,7 @@ export function VideoGuideView({
               playsInline
               preload="metadata"
               src={parsed.canonicalUrl}
+              aria-label={title}
             />
           </div>
         ) : (
@@ -79,7 +80,8 @@ export function VideoGuideView({
             target="_blank"
             rel="noreferrer"
           >
-            Open video ↗
+            Open video <span aria-hidden="true">↗</span>
+            <span className="ff-sr-only"> (opens in new tab)</span>
           </a>
         ) : (
           <span className="ff-video-link">Video link unavailable</span>

@@ -19,6 +19,7 @@ type TimerState = {
   total: number;
   remaining: number;
   running: boolean;
+  announcement: string;
 };
 
 export function StepTimerView({
@@ -36,10 +37,12 @@ export function StepTimerView({
     total,
     remaining: total,
     running: false,
+    announcement: "",
   });
 
   const remaining = state.total === total ? state.remaining : total;
   const running = state.total === total ? state.running : false;
+  const announcement = state.total === total ? state.announcement : "";
 
   useEffect(() => {
     if (!running) return;
@@ -51,6 +54,8 @@ export function StepTimerView({
           total,
           remaining: nextRemaining,
           running: nextRemaining > 0,
+          announcement:
+            nextRemaining === 0 ? "Timer finished." : previous.announcement,
         };
       });
     }, 1000);
@@ -59,29 +64,53 @@ export function StepTimerView({
 
   return (
     <section className="ff-timer" aria-label={title}>
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       {instruction ? <p>{instruction}</p> : null}
-      <output className="ff-timer-clock" aria-live="polite">
+      <output className="ff-timer-clock" role="timer">
         {formatTimer(remaining)}
       </output>
+      <span className="ff-sr-only" role="status" aria-live="polite">
+        {announcement}
+      </span>
       <div className="ff-timer-controls">
         <button
           type="button"
           disabled={running || remaining === 0}
-          onClick={() => setState({ total, remaining, running: true })}
+          onClick={() =>
+            setState({
+              total,
+              remaining,
+              running: true,
+              announcement: "Timer started.",
+            })
+          }
         >
           Start
         </button>
         <button
           type="button"
           disabled={!running}
-          onClick={() => setState({ total, remaining, running: false })}
+          onClick={() =>
+            setState({
+              total,
+              remaining,
+              running: false,
+              announcement: "Timer paused.",
+            })
+          }
         >
           Pause
         </button>
         <button
           type="button"
-          onClick={() => setState({ total, remaining: total, running: false })}
+          onClick={() =>
+            setState({
+              total,
+              remaining: total,
+              running: false,
+              announcement: "Timer reset.",
+            })
+          }
         >
           Reset
         </button>

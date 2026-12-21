@@ -93,6 +93,8 @@ export type MonidVideoFinder = (
 const DEFAULT_MAX_CHARS = 8000;
 const DEFAULT_VIDEO_LIMIT = 5;
 const DEFAULT_TRANSCRIPT_ATTEMPTS = 2;
+const MAX_MONID_QUERY_LENGTH = 200;
+const MONID_QUERY_SUFFIX = "repair guide";
 const ERROR_CODE_PATTERN = /\b([A-Z]{1,2}\d{1,2})\b/;
 const VIDEO_STOP_WORDS = new Set([
   "the",
@@ -465,26 +467,46 @@ function tokensOverlap(a: string, b: string): boolean {
   return a === b || a.startsWith(b) || b.startsWith(a);
 }
 
+function truncateAtWord(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const sliced = text.slice(0, maxLength);
+  const lastSpace = sliced.lastIndexOf(" ");
+  return (lastSpace > 0 ? sliced.slice(0, lastSpace) : sliced).trimEnd();
+}
+
 export function buildMonidVideoQuery(
   input: StepVideoContext | string,
 ): string {
   const context = normalizeStepVideoContext(input);
-  if (!context.question) {
-    return `${context.symptom.replace(/\s+/g, " ").trim()} repair guide`;
+  const maxBaseLength =
+    MAX_MONID_QUERY_LENGTH - MONID_QUERY_SUFFIX.length - 1;
+  const parts = context.question
+    ? [
+        context.symptom,
+        context.question,
+        context.previousAnswer?.question ?? "",
+        context.previousAnswer?.answer ?? "",
+        context.instruction ?? "",
+      ]
+    : [context.symptom];
+
+  const queryParts: string[] = [];
+  let length = 0;
+  for (const rawPart of parts) {
+    const part = rawPart.replace(/\s+/g, " ").trim();
+    if (!part) continue;
+    const separator = queryParts.length > 0 ? 1 : 0;
+    const remaining = maxBaseLength - length - separator;
+    if (remaining <= 0) break;
+    const fitted = truncateAtWord(part, remaining);
+    if (!fitted) break;
+    queryParts.push(fitted);
+    length += separator + fitted.length;
+    if (fitted.length < part.length) break;
   }
-  const parts = [
-    context.symptom,
-    context.question,
-    context.instruction ?? "",
-    context.previousAnswer?.question ?? "",
-    context.previousAnswer?.answer ?? "",
-  ]
-    .map((part) => part.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
-  return `${parts.join(" ")} repair guide`
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 240);
+
+  const base = queryParts.join(" ");
+  return base ? `${base} ${MONID_QUERY_SUFFIX}` : MONID_QUERY_SUFFIX;
 }
 
 export function rankMonidVideos(

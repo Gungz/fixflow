@@ -398,6 +398,19 @@ describe("Phase 7 — Monid tool gateway", () => {
       }),
     ).toContain("No, steady");
 
+    const longQuery = buildMonidVideoQuery({
+      symptom: "Daikon AC Blinking E4",
+      question: "Is the outdoor unit's fan spinning with no visible blockage?",
+      instruction:
+        "From a safe distance, watch the outdoor unit for 30 seconds while the AC tries to run; look for leaves, snow, or debris around the fan and coils. Do not touch or open the unit.",
+    });
+    expect(longQuery.length).toBeLessThanOrEqual(200);
+    expect(longQuery).toMatch(/repair guide$/);
+    expect(longQuery).toContain("Daikon AC Blinking E4");
+    expect(longQuery).toContain(
+      "Is the outdoor unit's fan spinning with no visible blockage?",
+    );
+
     const ranked = rankMonidVideos(
       [
         {

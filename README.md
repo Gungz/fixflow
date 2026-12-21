@@ -350,7 +350,10 @@ demos/                   per-event demo prep docs
 ## Documentation index
 
 - [`SMOKE_TEST_SETUP.md`](./SMOKE_TEST_SETUP.md) — credential setup, Linq webhook, tunnels, troubleshooting.
+- [`NEXUS_SUBMISSION.md`](./NEXUS_SUBMISSION.md) — submission copy-paste answers and honesty notes.
+- [`SKILLS_AUDIT.md`](./SKILLS_AUDIT.md) — skills audit findings and remaining gaps.
 
 ## License
 
-No license has been declared for this hackathon repository. Add one before external reuse.
+This project is open source and licensed under the [MIT License](./LICENSE).
+

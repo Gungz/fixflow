@@ -1,0 +1,50 @@
+{
+  "name": "fixflow",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:worker": "uv run --project worker pytest worker/tests",
+    "smoke:worker": "node --env-file-if-exists=.env.local scripts/smoke.mjs worker",
+    "smoke:web": "node --env-file-if-exists=.env.local scripts/smoke.mjs web",
+    "smoke:safety": "node --env-file-if-exists=.env.local scripts/smoke.mjs safety",
+    "smoke:luxor": "node --env-file-if-exists=.env.local scripts/smoke.mjs luxor",
+    "smoke:firecrawl": "node --env-file-if-exists=.env.local scripts/smoke.mjs firecrawl",
+    "smoke:linq": "node --env-file-if-exists=.env.local scripts/smoke.mjs linq"
+  },
+  "dependencies": {
+    "@linqapp/sdk": "^0.92.0",
+    "@openuidev/lang-core": "^1.3.1",
+    "@openuidev/react-lang": "^1.3.1",
+    "convex": "^1.52.0",
+    "next": "16.5.3",
+    "openai": "^7.80.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "standardwebhooks": "^1.4.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "@playwright/test": "^1.66.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.3.1",
+    "convex-test": "^0.0.76",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "jsdom": "^31.3.0",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,74 @@
+"use client";
+
+import type { OpenUIError } from "@openuidev/lang-core";
+import { Renderer } from "@openuidev/react-lang";
+import { useState } from "react";
+import {
+  BoardActionsProvider,
+  type BranchSelection,
+} from "./context";
+import { fixflowLibrary } from "./registry";
+
+export type RepairBoardProps = {
+  markup: string;
+  checkedTools: string[];
+  onToggleTool?: (tool: string) => void;
+  onBranch?: (selection: BranchSelection) => void;
+  isStreaming?: boolean;
+};
+
+function BoardRenderer({
+  markup,
+  isStreaming,
+}: {
+  markup: string;
+  isStreaming: boolean;
+}) {
+  const [errors, setErrors] = useState<OpenUIError[]>([]);
+  const hasFatalError = errors.some((error) => error.severity !== "warning");
+  const showFallback = !isStreaming && hasFatalError;
+
+  if (showFallback) {
+    return (
+      <div
+        className="ff-board-fallback"
+        role="alert"
+        data-testid="board-fallback"
+      >
+        Couldn&apos;t display this board. Tap a branch button or send another
+        message to try again.
+      </div>
+    );
+  }
+
+  return (
+    <Renderer
+      response={markup}
+      library={fixflowLibrary}
+      isStreaming={isStreaming}
+      onError={setErrors}
+    />
+  );
+}
+
+export function RepairBoard({
+  markup,
+  checkedTools,
+  onToggleTool,
+  onBranch,
+  isStreaming = false,
+}: RepairBoardProps) {
+  if (!markup.trim()) {
+    return (
+      <div className="ff-board-waiting" data-testid="board-waiting">
+        Waiting for diagnosis…
+      </div>
+    );
+  }
+
+  return (
+    <BoardActionsProvider value={{ checkedTools, onToggleTool, onBranch }}>
+      <BoardRenderer key={markup} markup={markup} isStreaming={isStreaming} />
+    </BoardActionsProvider>
+  );
+}

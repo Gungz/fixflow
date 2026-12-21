@@ -1,0 +1,42 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  sessions: defineTable({
+    slug: v.string(),
+    source: v.union(v.literal("web"), v.literal("linq")),
+    linqThreadId: v.optional(v.string()),
+    title: v.string(),
+    safetyLevel: v.union(
+      v.literal("safe"),
+      v.literal("caution"),
+      v.literal("call_pro"),
+    ),
+    status: v.union(
+      v.literal("diagnosing"),
+      v.literal("repairing"),
+      v.literal("resolved"),
+    ),
+    currentStepIndex: v.number(),
+    toolsChecked: v.array(v.string()),
+    openuiMarkup: v.string(),
+    isGenerating: v.optional(v.boolean()),
+    createdAt: v.number(),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_linq_thread", ["linqThreadId"]),
+
+  events: defineTable({
+    sessionId: v.id("sessions"),
+    role: v.union(v.literal("user"), v.literal("agent"), v.literal("luxor")),
+    channel: v.union(v.literal("web"), v.literal("linq")),
+    text: v.string(),
+    luxorRunId: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_session", ["sessionId"]),
+
+  linqWebhookEvents: defineTable({
+    eventId: v.string(),
+    createdAt: v.number(),
+  }).index("by_event_id", ["eventId"]),
+});

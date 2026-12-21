@@ -1,0 +1,272 @@
+:root {
+  color-scheme: light;
+  --ff-bg: #f5f7fa;
+  --ff-card: #ffffff;
+  --ff-ink: #111827;
+  --ff-muted: #5b6472;
+  --ff-border: #d8dee8;
+  --ff-accent: #0f766e;
+  --ff-safe: #0f766e;
+  --ff-caution: #b45309;
+  --ff-danger: #b91c1c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--ff-bg);
+  color: var(--ff-ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  line-height: 1.45;
+}
+
+button,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ff-shell {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+
+.ff-hero h1,
+.ff-topbar h1 {
+  margin: 8px 0;
+  font-size: clamp(1.6rem, 5vw, 2.3rem);
+  line-height: 1.15;
+}
+
+.ff-hero p,
+.ff-hint,
+.ff-share,
+.ff-status {
+  color: var(--ff-muted);
+}
+
+.ff-kicker {
+  margin: 0;
+  color: var(--ff-accent);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ff-start-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 16px;
+  background: var(--ff-card);
+  border: 1px solid var(--ff-border);
+  border-radius: 16px;
+}
+
+.ff-start-form label {
+  font-weight: 650;
+}
+
+.ff-start-form textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--ff-border);
+  border-radius: 12px;
+  resize: vertical;
+}
+
+.ff-start-form button,
+.ff-branch-buttons button,
+.ff-timer-controls button {
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ff-accent);
+  color: #fff;
+  font-weight: 650;
+}
+
+.ff-error {
+  margin: 0;
+  color: var(--ff-danger);
+  font-weight: 600;
+}
+
+.ff-setup {
+  margin-top: 20px;
+  padding: 16px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 16px;
+}
+
+.ff-setup p {
+  margin-bottom: 0;
+}
+
+.ff-brand {
+  color: var(--ff-accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.ff-share code {
+  word-break: break-all;
+}
+
+.fixflow-board {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.ff-safety {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 2px solid var(--ff-safe);
+  background: #ecfdf5;
+}
+
+.ff-safety p {
+  margin: 6px 0 0;
+}
+
+.ff-safety-caution {
+  border-color: var(--ff-caution);
+  background: #fffbeb;
+}
+
+.ff-safety-call_pro {
+  border-color: var(--ff-danger);
+  background: #fef2f2;
+  color: #7f1d1d;
+}
+
+.ff-branch,
+.ff-tools,
+.ff-timer,
+.ff-receipt,
+.ff-events {
+  margin: 0;
+  padding: 16px;
+  background: var(--ff-card);
+  border: 1px solid var(--ff-border);
+  border-radius: 14px;
+}
+
+.ff-branch h3,
+.ff-timer h3 {
+  margin: 0 0 10px;
+}
+
+.ff-branch-buttons {
+  display: flex;
+  gap: 12px;
+}
+
+.ff-branch-buttons button {
+  flex: 1;
+}
+
+.ff-tools ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.ff-tools li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.ff-tools input {
+  width: 22px;
+  height: 22px;
+}
+
+.ff-timer-clock {
+  display: block;
+  margin: 8px 0 12px;
+  font-size: 2.4rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.ff-timer-controls {
+  display: flex;
+  gap: 10px;
+}
+
+.ff-receipt figcaption {
+  color: var(--ff-accent);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.ff-receipt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.ff-receipt-sandbox {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+.ff-board-fallback,
+.ff-board-waiting {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px dashed var(--ff-border);
+  background: var(--ff-card);
+  color: var(--ff-muted);
+}
+
+.ff-events {
+  margin-top: 18px;
+}
+
+.ff-events h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.ff-events ol {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.ff-event-meta {
+  color: var(--ff-muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+}

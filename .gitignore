@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Next.js
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment and secrets
+.env
+.env.*
+.env*
+!.env.example
+
+# Convex local state
+.convex/
+convex/_generated/ai/
+
+# Agent skills / local agent tooling
+.agents/
+.opencode/
+.claude/
+skills-lock.json
+
+# Python worker
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# OS / editor
+.DS_Store
+*.log
+
+opencode.jsonc
+SKILLS_AUDIT.md
+DEMO_SCRIPT.md

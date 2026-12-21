@@ -1,0 +1,57 @@
+"use client";
+
+import { defineComponent } from "@openuidev/react-lang";
+import { useId, useState } from "react";
+import { z } from "zod";
+import { useBoardActions } from "./context";
+
+export function ToolsChecklistView({ items }: { items: string[] }) {
+  const actions = useBoardActions();
+  const [localChecked, setLocalChecked] = useState<string[]>([]);
+  const baseId = useId();
+  const checked = actions ? actions.checkedTools : localChecked;
+
+  function toggle(tool: string) {
+    if (actions?.onToggleTool) {
+      actions.onToggleTool(tool);
+      return;
+    }
+    setLocalChecked((previous) =>
+      previous.includes(tool)
+        ? previous.filter((item) => item !== tool)
+        : [...previous, tool],
+    );
+  }
+
+  return (
+    <fieldset className="ff-tools">
+      <legend>Tools &amp; parts</legend>
+      <ul>
+        {items.map((item, index) => {
+          const id = `${baseId}-tool-${index}`;
+          return (
+            <li key={item}>
+              <input
+                id={id}
+                type="checkbox"
+                checked={checked.includes(item)}
+                onChange={() => toggle(item)}
+              />
+              <label htmlFor={id}>{item}</label>
+            </li>
+          );
+        })}
+      </ul>
+    </fieldset>
+  );
+}
+
+export const ToolsChecklist = defineComponent({
+  name: "ToolsChecklist",
+  description:
+    "Checklist of tools or parts needed for the repair. Checked items persist in the session.",
+  props: z.object({
+    items: z.array(z.string()),
+  }),
+  component: ({ props }) => <ToolsChecklistView items={props.items} />,
+});

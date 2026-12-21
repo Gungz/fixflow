@@ -14,7 +14,7 @@ export type StepVideoContext = {
 
 export type StepVideoFinder = (
   context: StepVideoContext,
-) => Promise<VideoGuideRef | null>;
+) => Promise<VideoGuideRef[]>;
 
 export type ParsedVideo = {
   provider: "youtube" | "vimeo" | "direct" | "link";

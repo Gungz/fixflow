@@ -26,7 +26,7 @@ export function VideoPendingCard() {
       />
       <p className="ff-video-pending-text">
         <span className="ff-spinner" aria-hidden="true" />
-        Finding a video for this question…
+        Finding videos for this question…
       </p>
     </section>
   );

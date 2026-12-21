@@ -326,23 +326,51 @@ function stripUnverifiedVideos(markup: string, allowedUrls: string[]): string {
   return result.replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export function ensureVideo(
-  markup: string,
-  video?: VideoGuideRef | null,
-): string {
-  if (!video) return markup;
-
-  const result = stripUnverifiedVideos(markup, [video.url]);
-  if (
-    result.includes("VideoGuide(") &&
-    result.includes(JSON.stringify(video.url))
-  ) {
-    return result;
+function normalizeVideoList(
+  video?: VideoGuideRef | VideoGuideRef[] | null,
+): VideoGuideRef[] {
+  const raw = Array.isArray(video) ? video : video ? [video] : [];
+  const seen = new Set<string>();
+  const list: VideoGuideRef[] = [];
+  for (const item of raw) {
+    const url = item?.url?.trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    list.push({ ...item, url });
+    if (list.length >= 2) break;
   }
+  return list;
+}
 
-  const statement = `stepVideoGuide = VideoGuide(${JSON.stringify(
-    video.title,
-  )}, ${JSON.stringify(video.url)}, ${JSON.stringify(video.note ?? "")})`;
+function buildVideoStatement(
+  name: string,
+  video: VideoGuideRef,
+  index: number,
+  total: number,
+): string {
+  const base = `${JSON.stringify(video.title)}, ${JSON.stringify(video.url)}, ${JSON.stringify(video.note ?? "")}`;
+  if (total <= 1) return `${name} = VideoGuide(${base})`;
+  const kicker = `Video ${index + 1} for This Question`;
+  const anchorId = index === 0 ? "ff-step-video" : `ff-step-video-${index + 1}`;
+  return `${name} = VideoGuide(${base}, ${JSON.stringify(kicker)}, ${JSON.stringify(anchorId)})`;
+}
+
+export function ensureVideos(
+  markup: string,
+  video?: VideoGuideRef | VideoGuideRef[] | null,
+): string {
+  const list = normalizeVideoList(video);
+  if (list.length === 0) return markup;
+
+  const result = stripUnverifiedVideos(markup, []);
+  const names = list.map((_item, index) =>
+    index === 0 ? "stepVideoGuide" : `stepVideoGuide${index + 1}`,
+  );
+  const statements = list.map((item, index) =>
+    buildVideoStatement(names[index], item, index, list.length),
+  );
+  const refs = names.join(", ");
+  const statementBlock = statements.join("\n");
   const rootMatch = result.match(/^root\s*=\s*Board\s*\(\[([\s\S]*?)\]\)/m);
 
   if (!rootMatch) {
@@ -353,27 +381,35 @@ export function ensureVideo(
     if (!fallbackRoot) return result;
     const updatedFallback = fallback.replace(
       fallbackRoot[0],
-      `root = Board([${fallbackRoot[1].trimEnd()}, stepVideoGuide])`,
+      `root = Board([${fallbackRoot[1].trimEnd()}, ${refs}])`,
     );
-    return `${updatedFallback}\n${statement}`;
+    return `${updatedFallback}\n${statementBlock}`;
   }
 
   const children = rootMatch[1].trimEnd();
-  const updatedRoot = `root = Board([${children}, stepVideoGuide])`;
-  return `${result.replace(rootMatch[0], updatedRoot)}\n${statement}`;
+  const updatedRoot = `root = Board([${children}, ${refs}])`;
+  return `${result.replace(rootMatch[0], updatedRoot)}\n${statementBlock}`;
+}
+
+export function ensureVideo(
+  markup: string,
+  video?: VideoGuideRef | null,
+): string {
+  return ensureVideos(markup, video);
 }
 
 /**
- * Replace any video on the board with the verified step video, or remove all
+ * Replace any videos on the board with the verified step videos, or remove all
  * videos when nothing verified for the current question.
  */
 export function applyStepVideo(
   markup: string,
-  video: VideoGuideRef | null,
+  video: VideoGuideRef | VideoGuideRef[] | null,
 ): string {
   const cleaned = stripVideoGuides(markup);
-  if (!video) return canonicalizeBoardMarkup(cleaned);
-  return canonicalizeBoardMarkup(ensureVideo(cleaned, video));
+  const list = normalizeVideoList(video);
+  if (list.length === 0) return canonicalizeBoardMarkup(cleaned);
+  return canonicalizeBoardMarkup(ensureVideos(cleaned, list));
 }
 
 function toChatMessages(history: HistoryEvent[]): ChatMessage[] {

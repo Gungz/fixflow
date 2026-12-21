@@ -298,7 +298,7 @@ describe("Phase 7 — Monid tool gateway", () => {
 
     expect(ranked.map((video) => video.id)).toEqual(["relevant123", "irrelevant12"]);
     expect(buildMonidVideoQuery("Daikin AC blinking E4")).toBe(
-      "Daikin AC blinking E4 repair guide",
+      "Daikin AC blinking E4 how to check",
     );
     expect(
       isTranscriptRelevant(
@@ -364,13 +364,87 @@ describe("Phase 7 — Monid tool gateway", () => {
       apiKey: "test-monid-key",
       fetchImpl,
     });
-    const video = await findVideo("Daikin AC blinking E4");
+    const videos = await findVideo("Daikin AC blinking E4");
 
-    expect(video).toEqual({
-      title: "Daikin E4 repair guide",
-      url: "https://www.youtube.com/watch?v=secondVid22",
-      note: "Transcript verified via Monid · HVAC Tips.",
+    expect(videos).toEqual([
+      {
+        title: "Daikin E4 repair guide",
+        url: "https://www.youtube.com/watch?v=secondVid22",
+        note: "Transcript verified via Monid · HVAC Tips.",
+      },
+    ]);
+    expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns up to two transcript-verified videos for a step", async () => {
+    const fetchImpl = fakeFetch(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { endpoint: string };
+      if (body.endpoint === "/free/youtube/search") {
+        return jsonResponse({
+          status: "COMPLETED",
+          providerResponse: { httpStatus: 200 },
+          output: {
+            videos: [
+              {
+                id: "firstGood1",
+                url: "https://www.youtube.com/watch?v=firstGood1",
+                title: "How to check an outlet for flickering lights",
+                channel: { name: "Lamp Tips" },
+                durationSeconds: 300,
+              },
+              {
+                id: "secondGood2",
+                url: "https://www.youtube.com/watch?v=secondGood2",
+                title: "Outlet tester walkthrough for lamp flicker",
+                channel: { name: "Home Wiring" },
+                durationSeconds: 240,
+              },
+              {
+                id: "thirdGood3",
+                url: "https://www.youtube.com/watch?v=thirdGood3",
+                title: "Third outlet video",
+                channel: { name: "Extra Channel" },
+                durationSeconds: 200,
+              },
+            ],
+          },
+        });
+      }
+      const transcriptBody = JSON.parse(String(init?.body)) as {
+        input: { body: { video: string } };
+      };
+      return jsonResponse({
+        status: "COMPLETED",
+        providerResponse: { httpStatus: 200 },
+        output: {
+          text: `Check whether the lamp flickers when plugged into a different outlet. ${transcriptBody.input.body.video}`,
+        },
+      });
     });
+
+    const findVideos = createMonidVideoFinder({
+      apiKey: "test-monid-key",
+      fetchImpl,
+    });
+    const videos = await findVideos({
+      symptom: "My lamp flickers when I switch it on",
+      question: "Does the lamp flicker when plugged into a different outlet?",
+      instruction: "Plug a working lamp into another outlet and watch for 30 seconds.",
+    });
+
+    expect(videos).toHaveLength(2);
+    expect(videos.map((video) => video.url)).toEqual(
+      expect.arrayContaining([
+        "https://www.youtube.com/watch?v=firstGood1",
+        "https://www.youtube.com/watch?v=secondGood2",
+      ]),
+    );
+    expect(
+      videos.find((video) => video.url.includes("firstGood1"))?.note,
+    ).toContain("Lamp Tips");
+    expect(
+      videos.find((video) => video.url.includes("secondGood2"))?.note,
+    ).toContain("Home Wiring");
     expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(3);
   });
 
@@ -387,7 +461,7 @@ describe("Phase 7 — Monid tool gateway", () => {
     expect(buildMonidVideoQuery(context)).toContain(
       "Plug a working lamp into another outlet",
     );
-    expect(buildMonidVideoQuery(context)).toMatch(/repair guide$/);
+    expect(buildMonidVideoQuery(context)).toMatch(/how to check$/);
     expect(
       buildMonidVideoQuery({
         ...context,
@@ -403,13 +477,19 @@ describe("Phase 7 — Monid tool gateway", () => {
       question: "Is the outdoor unit's fan spinning with no visible blockage?",
       instruction:
         "From a safe distance, watch the outdoor unit for 30 seconds while the AC tries to run; look for leaves, snow, or debris around the fan and coils. Do not touch or open the unit.",
+      previousAnswer: {
+        question: "What changed after the last step?",
+        answer: "The fan spins now, but the air is still warm.",
+      },
     });
     expect(longQuery.length).toBeLessThanOrEqual(200);
-    expect(longQuery).toMatch(/repair guide$/);
+    expect(longQuery).toMatch(/how to check$/);
     expect(longQuery).toContain("Daikon AC Blinking E4");
     expect(longQuery).toContain(
       "Is the outdoor unit's fan spinning with no visible blockage?",
     );
+    expect(longQuery).toContain("From a safe distance, watch the outdoor");
+    expect(longQuery).not.toContain("What changed after the last step?");
 
     const ranked = rankMonidVideos(
       [
@@ -500,13 +580,15 @@ describe("Phase 7 — Monid tool gateway", () => {
         "Switch off the lamp, let the bulb cool, then reseat it firmly.",
       excludeUrls: ["https://www.youtube.com/watch?v=oldVideo123"],
     };
-    const video = await findVideo(context);
+    const videos = await findVideo(context);
 
-    expect(video).toEqual({
-      title: "How to reseat a light bulb",
-      url: "https://www.youtube.com/watch?v=newVideo456",
-      note: "For: “After firmly reseating the bulb, does the flicker stop?” · Transcript verified via Monid · Bulb Tips.",
-    });
+    expect(videos).toEqual([
+      {
+        title: "How to reseat a light bulb",
+        url: "https://www.youtube.com/watch?v=newVideo456",
+        note: "For: “After firmly reseating the bulb, does the flicker stop?” · Transcript verified via Monid · Bulb Tips.",
+      },
+    ]);
     expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(2);
     const searchBody = JSON.parse(
       String(
@@ -515,6 +597,7 @@ describe("Phase 7 — Monid tool gateway", () => {
     );
     expect(searchBody.input.body.query).toContain(context.question);
     expect(searchBody.input.body.query).toContain("bulb");
+    expect(searchBody.input.body.query).toContain("how to check");
     const transcriptBody = JSON.parse(
       String(
         (vi.mocked(fetchImpl).mock.calls[1] as [string, RequestInit])[1].body,
@@ -552,11 +635,11 @@ describe("Phase 7 — Monid tool gateway", () => {
       apiKey: "test-monid-key",
       fetchImpl,
     });
-    const video = await findVideo({
+    const videos = await findVideo({
       symptom: "My lamp flickers when I switch it on",
       question: "After firmly reseating the bulb, does the flicker stop?",
     });
-    expect(video).toBeNull();
+    expect(videos).toEqual([]);
   });
 
   it("replaces a stale video with the verified step video and removes videos when none match", () => {
@@ -588,6 +671,26 @@ video = VideoGuide("Old outlet video", "https://www.youtube.com/watch?v=oldVideo
     expect(stripped).not.toContain("VideoGuide(");
     expect(stripped).not.toContain("oldVideo123");
     expect(stripped).toContain("DiagnosticBranch(");
+
+    const withTwoVideos = applyStepVideo(markup, [
+      {
+        title: "Bulb walkthrough",
+        url: "https://www.youtube.com/watch?v=newVideo456",
+        note: "First note",
+      },
+      {
+        title: "Outlet tester walkthrough",
+        url: "https://www.youtube.com/watch?v=secondVideo789",
+        note: "Second note",
+      },
+    ]);
+    expect(withTwoVideos.split("\n")[0]).toBe(
+      "root = Board([safety, branch, stepVideoGuide, stepVideoGuide2])",
+    );
+    expect(withTwoVideos).toContain("Video 1 for This Question");
+    expect(withTwoVideos).toContain("Video 2 for This Question");
+    expect(withTwoVideos).toContain("ff-step-video-2");
+    expect(withTwoVideos).not.toContain("oldVideo123");
   });
 
   it("strips model-provided videos during runTurn on every turn", async () => {

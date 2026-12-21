@@ -42,6 +42,20 @@ describe("VideoGuide", () => {
     expect(video).toHaveAttribute("controls");
   });
 
+  it("supports numbered kickers and distinct anchors for multiple step videos", () => {
+    const { container } = render(
+      <VideoGuideView
+        title="Outlet tester walkthrough"
+        url="https://www.youtube.com/watch?v=outletVid2"
+        kicker="Video 2 for This Question"
+        anchorId="ff-step-video-2"
+      />,
+    );
+
+    expect(screen.getByText("Video 2 for This Question")).toBeInTheDocument();
+    expect(container.querySelector("#ff-step-video-2")).not.toBeNull();
+  });
+
   it("shows a safe unavailable state for invalid URLs", () => {
     render(<VideoGuideView title="Broken" url="not-a-url" />);
     expect(screen.getByText("Video link unavailable")).toBeInTheDocument();

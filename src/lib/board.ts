@@ -72,7 +72,8 @@ export function ensureRootBoard(raw: string): string {
 /**
  * Keep the board layout predictable regardless of model output order:
  * safety -> current question -> tools -> timed step -> verification -> video.
- * Duplicate component types are dropped (the first one in the root wins).
+ * Duplicate component types are dropped (the first one in the root wins),
+ * except VideoGuide, which allows up to two verified step videos.
  */
 export function canonicalizeBoardMarkup(raw: string): string {
   const markup = raw.trim();
@@ -110,7 +111,15 @@ export function canonicalizeBoardMarkup(raw: string): string {
 
   for (const name of childNames) {
     const statement = statements.get(name);
-    if (!statement || seenTypes.has(statement.type)) continue;
+    if (!statement) continue;
+    if (statement.type === "VideoGuide") {
+      const videoCount = chosen.filter(
+        (component) => component.type === "VideoGuide",
+      ).length;
+      if (videoCount >= 2) continue;
+    } else if (seenTypes.has(statement.type)) {
+      continue;
+    }
     seenTypes.add(statement.type);
     chosen.push(statement);
   }
@@ -191,22 +200,32 @@ export function stripVideoGuides(markup: string): string {
   return result.replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export function extractVideoGuide(markup: string): VideoGuideRef | null {
-  const match = markup.match(
-    /VideoGuide\s*\(\s*("(?:[^"\\]|\\.)*")\s*,\s*("(?:[^"\\]|\\.)*")(?:\s*,\s*("(?:[^"\\]|\\.)*"))?\s*\)/,
-  );
-  if (!match) return null;
-  try {
-    const title = JSON.parse(match[1]) as string;
-    const url = JSON.parse(match[2]) as string;
-    const note = match[3] ? (JSON.parse(match[3]) as string) : "";
-    if (!url.trim()) return null;
-    return {
-      title: title.trim() || "Video guide",
-      url: url.trim(),
-      ...(note.trim() ? { note: note.trim() } : {}),
-    };
-  } catch {
-    return null;
+export function extractVideoGuides(markup: string): VideoGuideRef[] {
+  const results: VideoGuideRef[] = [];
+  const seen = new Set<string>();
+  const pattern =
+    /VideoGuide\s*\(\s*("(?:[^"\\]|\\.)*")\s*,\s*("(?:[^"\\]|\\.)*")(?:\s*,\s*("(?:[^"\\]|\\.)*"))?/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(markup)) !== null) {
+    try {
+      const title = JSON.parse(match[1]) as string;
+      const url = JSON.parse(match[2]) as string;
+      const note = match[3] ? (JSON.parse(match[3]) as string) : "";
+      const trimmedUrl = url.trim();
+      if (!trimmedUrl || seen.has(trimmedUrl)) continue;
+      seen.add(trimmedUrl);
+      results.push({
+        title: title.trim() || "Video guide",
+        url: trimmedUrl,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      });
+    } catch {
+      // Ignore malformed video statements and keep scanning the board.
+    }
   }
+  return results;
+}
+
+export function extractVideoGuide(markup: string): VideoGuideRef | null {
+  return extractVideoGuides(markup)[0] ?? null;
 }

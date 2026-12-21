@@ -61,7 +61,7 @@ flowchart TD
 | Question ready | Safety banner, question card with **How to Check**, tools/timer/receipt, answer buttons | Step video for this question, or pending skeleton |
 | Answering | Tapped button or Send locks; buttons, textarea, and Send disabled; status “Preparing next step…” | Existing video remains until board changes |
 | Next board ready | New question + new **How to Check** instruction; focus moves to new question | New step video; previous video is gone |
-| Video still resolving | Board already usable | Skeleton: “Finding a video for this question…” |
+| Video still resolving | Board already usable | Skeleton: “Finding videos for this question…” |
 | No verified step video | Board remains complete and useful | Card omitted (no generic/stale fallback) |
 | Safety stop | `call_pro` safety banner only | No video, no DIY question |
 | Error | Inline `role="alert"` message with retry | Existing board stays visible |
@@ -127,10 +127,11 @@ Rules:
 ```
 
 Rules:
-- Kicker changes from “Video guide” to **Video for This Question**.
+- Kicker changes from “Video guide” to **Video for This Question** for a single video; when two verified videos exist, cards are stacked and numbered **Video 1 for This Question** / **Video 2 for This Question**.
 - Note explains why it matches: `For: “<question>” · Transcript verified via Monid · <channel>`.
-- Pending state (if background enrichment is used): skeleton card with `role="status"` “Finding a video for this question…”.
-- No verified step video: omit the card entirely. Never show the previous step’s video or an unrelated generic video.
+- Pending state (if background enrichment is used): one skeleton card with `role="status"` “Finding videos for this question…”.
+- No verified step video: omit the cards entirely. Never show the previous step’s videos or an unrelated generic video.
+- First card keeps the `#ff-step-video` anchor used by “Watch how to check this ↓”; a second card uses `#ff-step-video-2`.
 - Keep the accessible new-tab hint on “Open video”.
 
 ### Canonical board order
@@ -147,25 +148,30 @@ The question card’s “Watch how to check this ↓” link bridges the gap to 
 
 1. Generate the board markup with the current question + instruction.
 2. Extract the current branch question and instruction from the generated markup.
-3. Build a step-aware query from:
+3. Build a step-aware query from, in priority order:
    - original symptom
    - current question
-   - current instruction keywords
-   - previous question + user answer path
-4. Search YouTube through Monid (max 5 candidates), rank candidates, read up to 2 transcripts.
-5. Require transcript relevance:
+   - **How to Check instruction** (given a guaranteed slot so it is not dropped by the 200-char Monid limit)
+   - previous answer / free-text steering
+   - previous question
+   - The query ends with the intent suffix `how to check`.
+4. Search YouTube through Monid (up to 8 candidates), rank candidates, read up to 4 transcripts, and keep up to 2 verified videos.
+5. Require transcript relevance per candidate:
    - error code in symptom must appear in transcript
    - meaningful question/instruction tokens must match the transcript (at least 2, or 1 if only one meaningful token)
    - symptom tokens also contribute
-6. Inject the verified `VideoGuide` with note:
+6. Inject each verified `VideoGuide` with note:
    `For: “<short question>” · Transcript verified via Monid · <channel>`
+   - one video: 3-arg `VideoGuide(title, url, note)` and default kicker
+   - two videos: numbered kickers and distinct anchors (`ff-step-video`, `ff-step-video-2`)
 7. If nothing passes, inject no `VideoGuide`.
 
 ### Branch turns
 
 - **Do not pass `existingVideo` into branch turns.**
-- Every branch answer starts a new step-video lookup for the next question.
-- If the next board has no question (e.g. resolution/receipt-only), omit step video unless a final verified repair video is explicitly relevant.
+- Every branch answer or free-text steer starts a new step-video lookup for the next question.
+- Exclude **all** video URLs from the previous board so the next step gets fresh videos.
+- If the next board has no question (e.g. resolution/receipt-only), omit step videos unless a final verified repair video is explicitly relevant.
 - Safety `call_pro` boards skip video lookup entirely.
 
 ### Example: lamp flow
@@ -173,16 +179,16 @@ The question card’s “Watch how to check this ↓” link bridges the gap to 
 **Turn 1**
 - Question: “Does the lamp flicker when plugged into a different outlet?”
 - Instruction: “Plug a working lamp into the same outlet. If it also flickers, the outlet is the likely cause. Keep the lamp unplugged while moving it.”
-- Video query: `My lamp flickers when I switch it on · Does the lamp flicker when plugged into a different outlet? repair guide`
-- Verified video: a walkthrough that mentions checking another outlet/lamp.
+- Video query: `My lamp flickers when I switch it on · Does the lamp flicker when plugged into a different outlet? · Plug a working lamp into another outlet and watch for 30 seconds. · how to check`
+- Verified videos: up to 2 walkthroughs that mention checking another outlet/lamp.
 
 **User taps `Yes — still flickers`**
 
 **Turn 2**
 - Question: “After firmly reseating the bulb, does the flicker stop?”
 - Instruction: “Switch off the lamp, let the bulb cool, then reseat it firmly. Turn it back on and watch for 30 seconds.”
-- Video query: `My lamp flickers when I switch it on · After firmly reseating the bulb, does the flicker stop? · Yes: outlet test repair guide`
-- Verified video: a walkthrough that mentions reseating/replacing the bulb — **different URL/title from Turn 1**.
+- Video query: `My lamp flickers when I switch it on · After firmly reseating the bulb, does the flicker stop? · Switch off the lamp, let the bulb cool, then reseat it firmly. · Yes: outlet test · how to check`
+- Verified videos: up to 2 walkthroughs that mention reseating/replacing the bulb — **different URLs/titles from Turn 1**.
 
 ### Latency: recommended two-phase enrichment
 
@@ -198,8 +204,8 @@ MVP alternative: keep lookup synchronous inside the turn and change busy copy to
 ### Rate limits and caching
 
 - Monid free tier: 50/hour, 200/day shared across endpoints.
-- One lookup per generated step, max 2 transcript attempts.
-- Persist the resolved video in the session board markup so reloads do not re-query.
+- One search per generated step (up to 8 candidates), max 4 transcript attempts, max 2 verified videos returned.
+- Persist the resolved videos in the session board markup so reloads do not re-query.
 - Do not search when the board is `call_pro` or has no `DiagnosticBranch`.
 
 ## 6. Component and data contract changes (design)
@@ -213,7 +219,7 @@ DiagnosticBranch(question, yesLabel, noLabel, instruction)
 ```
 
 - `instruction` is optional in the schema with default empty string so stored 3-arg boards still render.
-- `VideoGuide(title, url, note)` schema stays unchanged; the UI and backend compose the new labels/note.
+- `VideoGuide(title, url, note)` keeps its 3-arg form for single-video boards; optional `kicker` and `anchorId` props support numbered multi-video cards while stored boards still render.
 - Update `buildFallbackMarkup()` to include an instruction so fallback boards also teach the user what to check.
 - Update `FIXFLOW_SYSTEM_PROMPT`:
   - every `DiagnosticBranch` must include a short, safe, observable `instruction`
@@ -234,13 +240,14 @@ type StepVideoContext = {
   history: HistoryEvent[];
 };
 
-findVideoGuide?: (context: StepVideoContext) => Promise<VideoGuideRef | null>;
+findVideoGuides?: (context: StepVideoContext) => Promise<VideoGuideRef[]>;
 ```
 
 - `extractBranch()` also returns `instruction`.
-- `runTurn()` resolves video **after** the new board question/instruction is known, not only on the first turn.
-- `submitBranch` passes the previous branch question/answer path; it no longer passes `existingVideo`.
+- `runTurn()` resolves videos **after** the new board question/instruction is known, not only on the first turn.
+- `submitBranch` / `submitReply` pass the previous branch question/answer path and exclude all previous video URLs; they no longer pass `existingVideo`.
 - `stripUnverifiedVideos` continues to prevent model-invented video URLs.
+- `applyStepVideo` accepts a single video or an array and writes `stepVideoGuide` / `stepVideoGuide2`.
 
 ### Free-text steering (`submitReply`)
 
@@ -303,6 +310,9 @@ Run against a deterministic local test stack (mocked Convex actions/LLM/Monid) f
    - Action failure shows inline alert, preserves the typed text, and re-enables Send.
 11. **iMessage free-text steering**
    - In `convex/linq-webhook.test.ts`, a non-YES/NO reply to an existing thread calls `submitReply`, advances the step, persists the reply on the `linq` channel, and sends the updated board link.
+12. **Two verified videos**
+   - Render a board with two verified videos; assert both cards, numbered kickers, two iframes, and distinct anchors (`#ff-step-video`, `#ff-step-video-2`).
+   - Finder returns at most 2 transcript-verified videos and excludes all previous-step URLs.
 
 ## 9. Decisions to confirm before building
 

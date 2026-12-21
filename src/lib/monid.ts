@@ -88,13 +88,14 @@ export type MonidVideoFinderOptions = MonidClientOptions & {
 
 export type MonidVideoFinder = (
   context: StepVideoContext | string,
-) => Promise<VideoGuideRef | null>;
+) => Promise<VideoGuideRef[]>;
 
 const DEFAULT_MAX_CHARS = 8000;
-const DEFAULT_VIDEO_LIMIT = 5;
-const DEFAULT_TRANSCRIPT_ATTEMPTS = 2;
+const DEFAULT_VIDEO_LIMIT = 8;
+const DEFAULT_MAX_VIDEOS = 2;
+const DEFAULT_TRANSCRIPT_ATTEMPTS = 4;
 const MAX_MONID_QUERY_LENGTH = 200;
-const MONID_QUERY_SUFFIX = "repair guide";
+const MONID_QUERY_SUFFIX = "how to check";
 const ERROR_CODE_PATTERN = /\b([A-Z]{1,2}\d{1,2})\b/;
 const VIDEO_STOP_WORDS = new Set([
   "the",
@@ -480,29 +481,33 @@ export function buildMonidVideoQuery(
   const context = normalizeStepVideoContext(input);
   const maxBaseLength =
     MAX_MONID_QUERY_LENGTH - MONID_QUERY_SUFFIX.length - 1;
-  const parts = context.question
+  const slots = context.question
     ? [
-        context.symptom,
-        context.question,
-        context.previousAnswer?.question ?? "",
-        context.previousAnswer?.answer ?? "",
-        context.instruction ?? "",
+        { text: context.symptom, maxLength: 48 },
+        { text: context.question, maxLength: 64 },
+        { text: context.instruction ?? "", maxLength: 60 },
+        { text: context.previousAnswer?.answer ?? "", maxLength: 48 },
+        { text: context.previousAnswer?.question ?? "", maxLength: 48 },
       ]
-    : [context.symptom];
+    : [{ text: context.symptom, maxLength: maxBaseLength }];
 
   const queryParts: string[] = [];
   let length = 0;
-  for (const rawPart of parts) {
-    const part = rawPart.replace(/\s+/g, " ").trim();
+  for (const slot of slots) {
+    const part = slot.text.replace(/\s+/g, " ").trim();
     if (!part) continue;
     const separator = queryParts.length > 0 ? 1 : 0;
     const remaining = maxBaseLength - length - separator;
     if (remaining <= 0) break;
-    const fitted = truncateAtWord(part, remaining);
-    if (!fitted) break;
+    const allowed = Math.min(slot.maxLength, remaining);
+    const fitted = truncateAtWord(part, allowed);
+    if (!fitted) {
+      if (allowed === remaining) break;
+      continue;
+    }
     queryParts.push(fitted);
     length += separator + fitted.length;
-    if (fitted.length < part.length) break;
+    if (fitted.length < part.length && allowed === remaining) break;
   }
 
   const base = queryParts.join(" ");
@@ -621,11 +626,13 @@ export function createMonidVideoFinder({
   apiKey,
   fetchImpl = fetch,
   limit = DEFAULT_VIDEO_LIMIT,
+  maxVideos = DEFAULT_MAX_VIDEOS,
   maxTranscriptAttempts = DEFAULT_TRANSCRIPT_ATTEMPTS,
-}: MonidVideoFinderOptions): MonidVideoFinder {
+}: MonidVideoFinderOptions & { maxVideos?: number }): MonidVideoFinder {
   const client = createMonidClient({ apiKey, fetchImpl });
+  const targetCount = Math.max(1, maxVideos);
 
-  return async function findVideoGuide(input) {
+  return async function findVideoGuides(input) {
     const context = normalizeStepVideoContext(input);
     const videos = await client.searchYouTube(
       buildMonidVideoQuery(context),
@@ -635,10 +642,14 @@ export function createMonidVideoFinder({
       0,
       maxTranscriptAttempts,
     );
+    const results: VideoGuideRef[] = [];
+    const seen = new Set<string>();
 
     for (const video of candidates) {
+      if (results.length >= targetCount) break;
       const url = parseVideoUrlForResult(video);
-      if (!url) continue;
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
       try {
         const transcript = await client.getYouTubeTranscript(url, "en");
         if (!isTranscriptRelevant(transcript, context)) continue;
@@ -648,16 +659,16 @@ export function createMonidVideoFinder({
         const note = question
           ? `For: “${shortQuestion(question)}” · Transcript verified via Monid${channel ? ` · ${channel}` : ""}.`
           : `Transcript verified via Monid${channel ? ` · ${channel}` : ""}.`;
-        return {
+        results.push({
           title: title.slice(0, 120),
           url,
           note,
-        };
+        });
       } catch {
         // Try the next ranked candidate if a transcript is missing or fails.
       }
     }
 
-    return null;
+    return results;
   };
 }

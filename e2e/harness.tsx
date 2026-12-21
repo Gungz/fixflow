@@ -6,7 +6,13 @@ import type { VideoStatus } from "../src/components/openui/context";
 import { applyStepVideo } from "../src/lib/orchestrator";
 import type { VideoGuideRef } from "../src/lib/videos";
 
-type Scenario = "lamp" | "no-video" | "failure" | "hazard" | "fallback";
+type Scenario =
+  | "lamp"
+  | "no-video"
+  | "two-videos"
+  | "failure"
+  | "hazard"
+  | "fallback";
 
 type HarnessState = {
   step: 0 | 1;
@@ -18,6 +24,12 @@ const OUTLET_VIDEO: VideoGuideRef = {
   title: "How to check if an outlet is causing flickering lights",
   url: "https://www.youtube.com/watch?v=outletVid1",
   note: "For: “Does the lamp flicker when plugged into a different outlet?” · Transcript verified via Monid · Lamp Tips.",
+};
+
+const OUTLET_VIDEO_TWO: VideoGuideRef = {
+  title: "Outlet tester walkthrough for flickering lights",
+  url: "https://www.youtube.com/watch?v=outletVid2",
+  note: "For: “Does the lamp flicker when plugged into a different outlet?” · Transcript verified via Monid · Home Wiring.",
 };
 
 const BULB_VIDEO: VideoGuideRef = {
@@ -46,6 +58,7 @@ branch = DiagnosticBranch("What changed after the last step?", "Better", "Worse"
 function parseScenario(value: string | null): Scenario {
   if (
     value === "no-video" ||
+    value === "two-videos" ||
     value === "failure" ||
     value === "hazard" ||
     value === "fallback" ||
@@ -186,13 +199,15 @@ function Harness() {
         : state.step === 0
           ? TURN_ONE_BOARD
           : TURN_TWO_BOARD;
-  const stepVideo =
+  const stepVideo: VideoGuideRef | VideoGuideRef[] | null =
     scenario === "hazard" ||
     (scenario === "fallback" && state.step === 0) ||
     state.videoStatus !== "ready"
       ? null
       : state.step === 0
-        ? OUTLET_VIDEO
+        ? scenario === "two-videos"
+          ? [OUTLET_VIDEO, OUTLET_VIDEO_TWO]
+          : OUTLET_VIDEO
         : scenario === "no-video"
           ? null
           : BULB_VIDEO;

@@ -8,10 +8,14 @@ export function VideoGuideView({
   title,
   url,
   note,
+  kicker = "Video for This Question",
+  anchorId = "ff-step-video",
 }: {
   title: string;
   url: string;
   note?: string;
+  kicker?: string;
+  anchorId?: string;
 }) {
   const parsed = parseVideoUrl(url);
   const embeddable =
@@ -21,9 +25,9 @@ export function VideoGuideView({
       parsed.provider === "direct");
 
   return (
-    <section className="ff-video" id="ff-step-video" aria-label="Video for this question">
+    <section className="ff-video" id={anchorId} aria-label={kicker}>
       <header className="ff-video-head">
-        <p className="ff-video-kicker">Video for This Question</p>
+        <p className="ff-video-kicker">{kicker}</p>
         <h2>{title}</h2>
         {note ? <p className="ff-video-note">{note}</p> : null}
       </header>
@@ -94,17 +98,21 @@ export function VideoGuideView({
 export const VideoGuide = defineComponent({
   name: "VideoGuide",
   description:
-    "Optional step video card with an embedded player. FixFlow attaches the verified video for the current question automatically; models must not invent VideoGuide entries. At most one VideoGuide per board, always last.",
+    "Optional step video card with an embedded player. FixFlow attaches up to two verified videos for the current question automatically; models must not invent VideoGuide entries. Always last.",
   props: z.object({
     title: z.string(),
     url: z.string(),
     note: z.string().optional(),
+    kicker: z.string().optional(),
+    anchorId: z.string().optional(),
   }),
   component: ({ props }) => (
     <VideoGuideView
       title={props.title}
       url={props.url}
       note={props.note}
+      kicker={props.kicker}
+      anchorId={props.anchorId}
     />
   ),
 });

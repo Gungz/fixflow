@@ -92,7 +92,7 @@ test("branch answer changes the question, instruction, focus, and video", async 
   await expect(
     page.getByRole("status", { name: /video for this question/i }),
   ).toBeVisible();
-  await expect(page.getByText("Finding a video for this question…")).toBeVisible();
+  await expect(page.getByText("Finding videos for this question…")).toBeVisible();
   await expect(page.locator("iframe.ff-video-player")).toHaveCount(0);
 
   await page.evaluate("window.__e2eReleaseVideo && window.__e2eReleaseVideo()");
@@ -149,7 +149,7 @@ test("shows a pending skeleton while the step video resolves", async ({ page }) 
   await expect(
     page.getByRole("status", { name: /video for this question/i }),
   ).toBeVisible();
-  await expect(page.getByText("Finding a video for this question…")).toBeVisible();
+  await expect(page.getByText("Finding videos for this question…")).toBeVisible();
   await expect(page.locator("iframe.ff-video-player")).toHaveCount(0);
 
   await page.evaluate("window.__e2eReleaseVideo && window.__e2eReleaseVideo()");
@@ -239,6 +239,23 @@ test("keyboard activation announces busy state and moves focus to the next quest
   });
   await expect(nextHeading).toBeVisible({ timeout: 5_000 });
   await expect(nextHeading).toBeFocused();
+});
+
+test("shows two verified videos for a step when both are relevant", async ({
+  page,
+}) => {
+  await page.goto(harnessUrl("two-videos", "two-videos"));
+
+  await expect(
+    page.getByText("Video 1 for This Question"),
+  ).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByText("Video 2 for This Question")).toBeVisible();
+  await expect(page.locator("iframe.ff-video-player")).toHaveCount(2);
+  await expect(page.locator("#ff-step-video")).toHaveCount(1);
+  await expect(page.locator("#ff-step-video-2")).toHaveCount(1);
+  await expect(
+    page.getByTitle("Outlet tester walkthrough for flickering lights"),
+  ).toBeVisible();
 });
 
 test("branch failure shows an inline alert, re-enables buttons, and keeps the old board", async ({

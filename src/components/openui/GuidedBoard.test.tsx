@@ -81,7 +81,7 @@ branch = DiagnosticBranch("Does the lamp flicker on another outlet?", "Yes, stil
 
     expect(
       screen.getByRole("status", { name: /video for this question/i }),
-    ).toHaveTextContent(/finding a video for this question/i);
+    ).toHaveTextContent(/finding videos for this question/i);
     expect(
       screen.getByRole("link", { name: /watch how to check this/i }),
     ).toHaveAttribute("href", "#ff-step-video");

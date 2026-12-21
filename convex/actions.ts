@@ -6,7 +6,7 @@ import {
   internalAction,
   type ActionCtx,
 } from "./_generated/server";
-import { extractVideoGuide } from "../src/lib/board";
+import { extractVideoGuides } from "../src/lib/board";
 import {
   createFirecrawlScraper,
   createFirecrawlSearcher,
@@ -295,7 +295,7 @@ async function runFollowUpTurn(
     ];
 
     const adapters = buildAdapters();
-    const previousVideo = extractVideoGuide(view.session.openuiMarkup);
+    const previousVideos = extractVideoGuides(view.session.openuiMarkup);
     const result = await runTurn(
       {
         symptom: view.session.title,
@@ -355,7 +355,9 @@ async function runFollowUpTurn(
               previousAnswer: input.previousAnswer,
             }
           : {}),
-        excludeVideoUrl: previousVideo?.url,
+        ...(previousVideos.length > 0
+          ? { excludeVideoUrls: previousVideos.map((video) => video.url) }
+          : {}),
       });
     }
 
@@ -423,7 +425,7 @@ export const resolveStepVideo = internalAction({
     instruction: v.optional(v.string()),
     previousQuestion: v.optional(v.string()),
     previousAnswer: v.optional(v.string()),
-    excludeVideoUrl: v.optional(v.string()),
+    excludeVideoUrls: v.optional(v.array(v.string())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -441,14 +443,17 @@ export const resolveStepVideo = internalAction({
 
     const expectedStepIndex = session.currentStepIndex;
     const baseMarkup = session.openuiMarkup;
-    const finish = async (video: Parameters<typeof applyStepVideo>[1]) => {
-      const markup = applyStepVideo(baseMarkup, video);
+    const finish = async (videos: Parameters<typeof applyStepVideo>[1]) => {
+      const markup = applyStepVideo(baseMarkup, videos);
+      const hasVideos = Array.isArray(videos)
+        ? videos.length > 0
+        : Boolean(videos);
       await ctx.runMutation(internal.sessions.completeStepVideo, {
         sessionId: args.sessionId,
         question: args.question,
         expectedStepIndex,
         markup,
-        videoStatus: video ? "ready" : "none",
+        videoStatus: hasVideos ? "ready" : "none",
       });
     };
 
@@ -465,7 +470,7 @@ export const resolveStepVideo = internalAction({
     }
 
     try {
-      const video = await finder({
+      const videos = await finder({
         symptom: session.title,
         question: args.question,
         instruction: args.instruction,
@@ -477,11 +482,11 @@ export const resolveStepVideo = internalAction({
               },
             }
           : {}),
-        ...(args.excludeVideoUrl
-          ? { excludeUrls: [args.excludeVideoUrl] }
+        ...(args.excludeVideoUrls
+          ? { excludeUrls: args.excludeVideoUrls }
           : {}),
       });
-      await finish(video);
+      await finish(videos);
     } catch {
       await finish(null);
     }

@@ -4,7 +4,10 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ConvexGate } from "@/components/ConvexGate";
-import type { BranchSelection } from "@/components/openui/context";
+import type {
+  BranchSelection,
+  FreeformReply,
+} from "@/components/openui/context";
 import { RepairBoard } from "@/components/openui/RepairBoard";
 import { extractVideoGuide } from "@/lib/board";
 import { buildBoardProvenance } from "@/lib/sources";
@@ -29,6 +32,7 @@ function SessionInner() {
   const view = useQuery(api.sessions.getBySlug, slug ? { slug } : "skip");
   const toggleTool = useMutation(api.sessions.toggleTool);
   const submitBranch = useAction(api.actions.submitBranch);
+  const submitReply = useAction(api.actions.submitReply);
 
   if (view === undefined) {
     return (
@@ -78,6 +82,14 @@ function SessionInner() {
     });
   }
 
+  async function handleReply(reply: FreeformReply) {
+    await submitReply({
+      sessionId: session._id,
+      question: reply.question,
+      text: reply.text,
+    });
+  }
+
   return (
     <main id="main" className="ff-shell">
       <header className="ff-topbar">
@@ -107,6 +119,7 @@ function SessionInner() {
           void handleToggleTool(tool);
         }}
         onBranch={(selection) => handleBranch(selection)}
+        onReply={(reply) => handleReply(reply)}
       />
 
       <section className="ff-events" aria-label="Session history">

@@ -8,6 +8,7 @@ import type { BoardProvenance } from "@/lib/sources";
 import {
   BoardActionsProvider,
   type BranchSelection,
+  type FreeformReply,
   type VideoStatus,
 } from "./context";
 import { fixflowLibrary } from "./registry";
@@ -17,6 +18,7 @@ export type RepairBoardProps = {
   checkedTools: string[];
   onToggleTool?: (tool: string) => void;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
+  onReply?: (reply: FreeformReply) => void | Promise<void>;
   provenance?: BoardProvenance;
   isStreaming?: boolean;
   isGenerating?: boolean;
@@ -70,6 +72,7 @@ export function RepairBoard({
   checkedTools,
   onToggleTool,
   onBranch,
+  onReply,
   provenance,
   isStreaming = false,
   isGenerating = false,
@@ -123,12 +126,24 @@ export function RepairBoard({
     }
   }
 
+  async function handleReply(reply: FreeformReply) {
+    if (!onReply) return;
+    shouldFocusQuestionRef.current = true;
+    try {
+      await onReply(reply);
+    } catch (error) {
+      shouldFocusQuestionRef.current = false;
+      throw error;
+    }
+  }
+
   return (
     <BoardActionsProvider
       value={{
         checkedTools,
         onToggleTool,
         onBranch: onBranch ? handleBranch : undefined,
+        onReply: onReply ? handleReply : undefined,
         provenance,
         isGenerating,
         videoStatus,

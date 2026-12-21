@@ -182,4 +182,73 @@ describe("Phase 2 — Convex actions", () => {
     expect(view?.session.openuiMarkup).toContain('SafetyBanner("call_pro"');
     expect(view?.session.isGenerating).toBe(false);
   });
+
+  it("advances the session on submitReply with free-text steering", async () => {
+    const t = convexTest({ schema, modules });
+    const { sessionId, slug } = await t.mutation(api.sessions.create, {
+      symptom: "Daikin AC blinking E4",
+      source: "web",
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("api.firecrawl.dev")) {
+        return jsonResponse({ success: true, data: { web: [] } });
+      }
+      return sseResponse([BOARD]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const reply = "The fan spins now, but the air is still warm.";
+    const result = await t.action(api.actions.submitReply, {
+      sessionId,
+      question: "What changed after the last step?",
+      text: reply,
+    });
+
+    expect(result.markup).toBe(BOARD);
+
+    const view = await t.query(api.sessions.getBySlug, { slug });
+    expect(view?.session.openuiMarkup).toBe(BOARD);
+    expect(view?.session.currentStepIndex).toBe(1);
+    expect(view?.session.isGenerating).toBe(false);
+    expect(view?.events.map((event) => event.role)).toEqual([
+      "user",
+      "user",
+      "agent",
+    ]);
+    expect(view?.events[1].text).toBe(reply);
+
+    const nebiusCall = fetchMock.mock.calls.find((call) =>
+      String(call[0]).includes("tokenfactory.nebius.com"),
+    ) as unknown as [string, RequestInit];
+    const body = JSON.parse(String(nebiusCall[1].body));
+    expect(
+      body.messages.some((message: { content: string }) =>
+        message.content.includes(reply),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects empty or oversized free-text replies", async () => {
+    const t = convexTest({ schema, modules });
+    const { sessionId } = await t.mutation(api.sessions.create, {
+      symptom: "Router light is red",
+      source: "web",
+    });
+
+    await expect(
+      t.action(api.actions.submitReply, {
+        sessionId,
+        question: "What changed?",
+        text: "   ",
+      }),
+    ).rejects.toThrow("Reply is required");
+    await expect(
+      t.action(api.actions.submitReply, {
+        sessionId,
+        question: "What changed?",
+        text: "x".repeat(601),
+      }),
+    ).rejects.toThrow("Reply is too long");
+  });
 });

@@ -267,3 +267,59 @@ test("branch failure shows an inline alert, re-enables buttons, and keeps the ol
   ).toBeVisible();
   await expect(firstIframe).toBeVisible();
 });
+
+test("fallback question offers a free-text box that steers the board", async ({
+  page,
+}) => {
+  await page.goto(harnessUrl("fallback", "freeform"));
+
+  await expect(
+    page.getByRole("heading", { name: "What changed after the last step?" }),
+  ).toBeVisible();
+  const textbox = page.getByLabel("Or Tell FixFlow What You See");
+  await expect(textbox).toBeVisible();
+  await expect(textbox).toHaveAccessibleDescription(
+    /not sure which button fits/i,
+  );
+
+  await page.evaluate("window.__e2eHoldBranch = true;");
+  await textbox.fill("The fan spins now, but the air is still warm.");
+  await page.getByRole("button", { name: "Send to FixFlow" }).click();
+
+  await expect(page.locator("section.ff-branch")).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await expect(
+    page.getByRole("button", { name: "Send to FixFlow" }),
+  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Better" })).toBeDisabled();
+  await expect(page.getByText("Preparing next step…")).toBeVisible();
+
+  await page.evaluate("window.__e2eReleaseBranch && window.__e2eReleaseBranch()");
+  const nextHeading = page.getByRole("heading", {
+    name: "After firmly reseating the bulb, does the flicker stop?",
+  });
+  await expect(nextHeading).toBeVisible({ timeout: 5_000 });
+  await expect(nextHeading).toBeFocused();
+});
+
+test("free-text failure keeps the typed text and re-enables the form", async ({
+  page,
+}) => {
+  await page.goto(harnessUrl("failure", "freeform-failure"));
+
+  const textbox = page.getByLabel("Or Tell FixFlow What You See");
+  await textbox.fill("The fan spins now, but the air is still warm.");
+  await page.getByRole("button", { name: "Send to FixFlow" }).click();
+
+  await expect(page.getByRole("alert")).toContainText(
+    /couldn't update the board\. try again\./i,
+  );
+  await expect(textbox).toHaveValue(
+    "The fan spins now, but the air is still warm.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Send to FixFlow" }),
+  ).not.toBeDisabled();
+});

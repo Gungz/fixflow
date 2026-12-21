@@ -152,4 +152,105 @@ branch = DiagnosticBranch("Does the lamp flicker on another outlet?", "Yes, stil
     ).toBeInTheDocument();
     expect(screen.getByTitle("Outlet walkthrough")).toBeInTheDocument();
   });
+
+  it("sends a free-text reply and moves focus to the new question", async () => {
+    const user = userEvent.setup();
+    const onReply = vi.fn(async () => {});
+    const { rerender } = render(
+      <RepairBoard
+        markup={GUIDED_BOARD}
+        checkedTools={[]}
+        videoStatus="ready"
+        onBranch={vi.fn()}
+        onReply={onReply}
+      />,
+    );
+
+    const textbox = screen.getByLabelText("Or Tell FixFlow What You See");
+    await user.type(
+      textbox,
+      "The fan spins now, but the air is still warm.",
+    );
+    await user.click(screen.getByRole("button", { name: "Send to FixFlow" }));
+
+    expect(onReply).toHaveBeenCalledWith({
+      question: "Does the lamp flicker on another outlet?",
+      text: "The fan spins now, but the air is still warm.",
+    });
+    expect(textbox).toHaveValue("");
+
+    rerender(
+      <RepairBoard
+        markup={NEXT_BOARD}
+        checkedTools={[]}
+        videoStatus="pending"
+        onBranch={vi.fn()}
+        onReply={onReply}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", {
+          name: "After reseating the bulb, does the flicker stop?",
+        }),
+      ).toHaveFocus();
+    });
+  });
+
+  it("requires a non-empty free-text reply", async () => {
+    const user = userEvent.setup();
+    const onReply = vi.fn();
+
+    render(
+      <RepairBoard
+        markup={GUIDED_BOARD}
+        checkedTools={[]}
+        videoStatus="ready"
+        onBranch={vi.fn()}
+        onReply={onReply}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Send to FixFlow" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /tell fixflow what changed or what you've tried/i,
+    );
+    expect(onReply).not.toHaveBeenCalled();
+  });
+
+  it("keeps the typed free-text reply and shows an alert when it fails", async () => {
+    const user = userEvent.setup();
+    const onReply = vi.fn(async () => {
+      throw new Error("network down");
+    });
+
+    render(
+      <RepairBoard
+        markup={GUIDED_BOARD}
+        checkedTools={[]}
+        videoStatus="ready"
+        onBranch={vi.fn()}
+        onReply={onReply}
+      />,
+    );
+
+    const textbox = screen.getByLabelText("Or Tell FixFlow What You See");
+    await user.type(
+      textbox,
+      "The fan spins now, but the air is still warm.",
+    );
+    await user.click(screen.getByRole("button", { name: "Send to FixFlow" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't update the board\. try again\./i,
+    );
+    expect(textbox).toHaveValue(
+      "The fan spins now, but the air is still warm.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Send to FixFlow" }),
+    ).not.toBeDisabled();
+  });
 });

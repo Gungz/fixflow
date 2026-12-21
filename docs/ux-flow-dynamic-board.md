@@ -1,6 +1,6 @@
 # FixFlow UX Flow — Question Guidance + Dynamic Step Video
 
-**Status:** Implemented. Deterministic Playwright coverage lives in `e2e/guided-board.spec.ts` (`npm run test:e2e`); opt-in live smoke is `npm run test:e2e:live`.
+**Status:** Implemented. Deterministic Playwright coverage lives in `e2e/guided-board.spec.ts` (`npm run test:e2e`); opt-in live smoke is `npm run test:e2e:live`. Free-text steering (web + iMessage/Linq) is implemented in `DiagnosticBranch`, `submitReply`, and the Linq webhook.
 **Skills applied:** `openui` (component-library + openui-lang contracts), `web-design-guidelines` (accessibility, focus, async states, content handling, copy).
 
 ## 1. Problem
@@ -32,6 +32,7 @@ Code causes:
 3. After a branch answer, the next board gets a **new step video** based on the answer path — not the old video.
 4. If no relevant video is verified, show **no stale/unrelated video**.
 5. Keep the flow safe, accessible, and compatible with stored OpenUI markup.
+6. Let the user steer with free text whenever a yes/no question does not fit — especially the generic fallback question `What changed after the last step?` — on both the web board and iMessage.
 
 ## 3. Target flow
 
@@ -43,8 +44,8 @@ flowchart TD
   D --> E[Question card:<br/>question + How to Check instruction + answer buttons]
   E --> F[Tools / Timer / Receipt if needed]
   F --> G[Video card for this question<br/>or pending skeleton]
-  G --> H{User answers Yes/No}
-  H --> I[Buttons lock + 'Preparing next step…']
+  G --> H{User answers Yes/No<br/>or types free text}
+  H --> I[Controls lock + 'Preparing next step…']
   I --> J{Safety escalation?}
   J -- yes --> K[SafetyBanner call_pro only<br/>no question, no video]
   J -- no --> L[Generate next question + instruction]
@@ -58,7 +59,7 @@ flowchart TD
 | --- | --- | --- |
 | Generating first board | Status: “Building your diagnostic board…” | — |
 | Question ready | Safety banner, question card with **How to Check**, tools/timer/receipt, answer buttons | Step video for this question, or pending skeleton |
-| Answering | Tapped button locks; both buttons disabled; status “Preparing next step…” | Existing video remains until board changes |
+| Answering | Tapped button or Send locks; buttons, textarea, and Send disabled; status “Preparing next step…” | Existing video remains until board changes |
 | Next board ready | New question + new **How to Check** instruction; focus moves to new question | New step video; previous video is gone |
 | Video still resolving | Board already usable | Skeleton: “Finding a video for this question…” |
 | No verified step video | Board remains complete and useful | Card omitted (no generic/stale fallback) |
@@ -83,6 +84,15 @@ flowchart TD
 │                                             │
 │ [ Yes — still flickers ]  [ No — steady ]   │
 │ Choose the answer that matches what you see.│
+│                                             │
+│ Or Tell FixFlow What You See                │
+│ ┌─────────────────────────────────────────┐ │
+│ │ e.g. The fan spins now, but the air is  │ │
+│ │ still warm.                             │ │
+│ └─────────────────────────────────────────┘ │
+│ Not sure which button fits? Describe what   │
+│ changed or what you've tried.               │
+│ [ Send to FixFlow ]                         │
 │ Watch how to check this ↓                   │
 └─────────────────────────────────────────────┘
 ```
@@ -93,8 +103,12 @@ Rules:
 - `yesLabel` / `noLabel` should describe the observable outcome, not just “Yes” / “No” when possible.
 - Helper line under buttons: “Choose the answer that matches what you see.”
 - “Watch how to check this ↓” is a same-page anchor to the video card when a video exists.
-- Busy state: buttons disabled, spinner + `role="status"` text “Preparing next step…”.
-- Error state: inline `role="alert"` “Couldn’t update the board. Try again.” with buttons re-enabled.
+- Free-text steering box appears on **every** `DiagnosticBranch` card, under the helper line and above the video link. Label: **Or Tell FixFlow What You See**; placeholder: `e.g. The fan spins now, but the air is still warm.`; helper: “Not sure which button fits? Describe what changed or what you’ve tried.”
+- Textarea is 2 rows, `maxLength={600}`, `autoComplete="off"`, and submits with **Send to FixFlow**. Empty/whitespace submit shows an inline alert and does not call the backend.
+- Submitting sends `{ sessionId, question, text }` to `api.actions.submitReply`; on success the input clears and focus moves to the new question heading. On failure the typed text is preserved and controls re-enable.
+- Busy state: buttons, textarea, and Send disabled; spinner + `role="status"` text “Preparing next step…”.
+- Error state: inline `role="alert"` “Couldn’t update the board. Try again.” with buttons, textarea, and Send re-enabled.
+- `call_pro` safety boards have no `DiagnosticBranch`, so no steering box is shown.
 
 ### Video card (`VideoGuide`)
 
@@ -228,6 +242,13 @@ findVideoGuide?: (context: StepVideoContext) => Promise<VideoGuideRef | null>;
 - `submitBranch` passes the previous branch question/answer path; it no longer passes `existingVideo`.
 - `stripUnverifiedVideos` continues to prevent model-invented video URLs.
 
+### Free-text steering (`submitReply`)
+
+- `api.actions.submitReply({ sessionId, question?, text })` trims `text`, rejects empty or >600 chars, appends a `user` event on the session’s channel (`web` or `linq`), and runs the same follow-up turn as `submitBranch` (`runFollowUpTurn`).
+- The next board advances the step, resets `videoStatus` to `pending` when a branch exists, and schedules a fresh `resolveStepVideo` lookup. The current branch question is passed as `previousQuestion` so the new video can use the steering text as the answer path.
+- iMessage/Linq parity: in an existing Linq thread, an exact YES/NO (or matching branch label) still calls `submitBranch`; any other non-opt-out text calls `submitReply` and replies with the updated board link.
+- No schema or OpenUI markup changes: `DiagnosticBranch` markup stays `DiagnosticBranch(question, yesLabel, noLabel, instruction)`; the text box is rendered by the component whenever `onReply` is available.
+
 ### Session (only if two-phase enrichment is chosen)
 
 Optional fields:
@@ -238,7 +259,9 @@ Optional fields:
 
 - Question card uses `aria-labelledby` for the question heading and `aria-describedby` for the instruction + helper text.
 - On branch answer completion, move keyboard focus to the new question heading (`tabIndex={-1}`) or announce “Next step ready: <question>” via a polite live region. Do not steal focus on initial page load.
-- Busy state uses `aria-busy` + `role="status"` and disables both branch buttons.
+- Busy state uses `aria-busy` + `role="status"` and disables branch buttons, the steering textarea, and Send.
+- Steering textarea has a persistent label, helper text linked with `aria-describedby`, and preserves typed text on error.
+- On successful free-text steering, move focus to the new question heading just like a branch answer.
 - Video pending state uses `role="status"`; resolved video is not announced noisily.
 - Keep 48px minimum touch targets and existing `:focus-visible` styling.
 - Video iframe title includes the video title; direct video has `aria-label`; external links include “(opens in new tab)”.
@@ -271,6 +294,15 @@ Run against a deterministic local test stack (mocked Convex actions/LLM/Monid) f
    - Tab to branch buttons, activate with Enter/Space; assert focus moves to the new question heading and busy status is announced.
 8. **Branch failure recovery**
    - Force branch action failure; assert inline `role="alert"`, buttons re-enabled, previous question/video intact.
+9. **Free-text steering on the generic fallback**
+   - Render the fallback `DiagnosticBranch("What changed after the last step?", "Better", "Worse", ...)`.
+   - Assert the **Or Tell FixFlow What You See** textbox is visible with helper description.
+   - Type a reply, submit, assert busy state disables buttons/textarea/Send and shows “Preparing next step…”, then assert the next question appears and receives focus.
+10. **Free-text validation and failure recovery**
+   - Empty submit shows inline alert and does not call the action.
+   - Action failure shows inline alert, preserves the typed text, and re-enables Send.
+11. **iMessage free-text steering**
+   - In `convex/linq-webhook.test.ts`, a non-YES/NO reply to an existing thread calls `submitReply`, advances the step, persists the reply on the `linq` channel, and sends the updated board link.
 
 ## 9. Decisions to confirm before building
 

@@ -116,12 +116,12 @@ http.route({
         });
         markup = result.markup;
       } else {
-        await ctx.runMutation(internal.sessions.appendEvent, {
+        const result = await ctx.runAction(api.actions.submitReply, {
           sessionId,
-          role: "user",
-          channel: "linq",
+          question: branch?.question,
           text: event.text,
         });
+        markup = result.markup;
       }
     }
 

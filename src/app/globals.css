@@ -158,6 +158,7 @@ input {
 
 .ff-start-form button,
 .ff-branch-buttons button,
+.ff-branch-reply button,
 .ff-timer-controls button {
   min-height: 48px;
   padding: 10px 16px;
@@ -178,11 +179,13 @@ input {
 
 .ff-start-form button:hover:not(:disabled),
 .ff-branch-buttons button:hover:not(:disabled),
+.ff-branch-reply button:hover:not(:disabled),
 .ff-timer-controls button:hover:not(:disabled) {
   background: #0b5f59;
 }
 
 .ff-branch-buttons button:active:not(:disabled),
+.ff-branch-reply button:active:not(:disabled),
 .ff-start-form button:active:not(:disabled) {
   transform: translateY(1px);
 }
@@ -319,6 +322,32 @@ input {
 
 .ff-branch-helper {
   margin: 8px 0 0;
+  color: var(--ff-muted);
+  font-size: 0.86rem;
+}
+
+.ff-branch-reply {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ff-border);
+}
+
+.ff-branch-reply label {
+  font-weight: 650;
+}
+
+.ff-branch-reply textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--ff-border);
+  border-radius: 12px;
+  resize: vertical;
+}
+
+.ff-branch-reply-helper {
+  margin: 0;
   color: var(--ff-muted);
   font-size: 0.86rem;
 }

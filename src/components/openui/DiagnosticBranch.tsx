@@ -1,9 +1,13 @@
 "use client";
 
 import { defineComponent } from "@openuidev/react-lang";
-import { useId, useState } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { z } from "zod";
-import { useBoardActions, type BranchSelection } from "./context";
+import {
+  useBoardActions,
+  type BranchSelection,
+  type FreeformReply,
+} from "./context";
 import { SourceFooter } from "./SourceFooter";
 
 export function DiagnosticBranchView({
@@ -12,21 +16,27 @@ export function DiagnosticBranchView({
   noLabel = "No",
   instruction = "",
   onBranch,
+  onReply,
 }: {
   question: string;
   yesLabel?: string;
   noLabel?: string;
   instruction?: string;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
+  onReply?: (reply: FreeformReply) => void | Promise<void>;
 }) {
   const actions = useBoardActions();
   const branch = onBranch ?? actions?.onBranch;
+  const reply = onReply ?? actions?.onReply;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState("");
   const busy = submitting || Boolean(actions?.isGenerating);
   const headingId = useId();
   const guideId = useId();
   const helperId = useId();
+  const replyInputId = useId();
+  const replyHelperId = useId();
   const hasInstruction = instruction.trim().length > 0;
   const describedBy = [hasInstruction ? guideId : null, helperId]
     .filter(Boolean)
@@ -40,6 +50,27 @@ export function DiagnosticBranchView({
     setSubmitting(true);
     try {
       await branch({ question, answer });
+      setReplyText("");
+    } catch {
+      setError("Couldn't update the board. Try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleReplySubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !reply) return;
+    const text = replyText.trim();
+    if (!text) {
+      setError("Tell FixFlow what changed or what you've tried.");
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      await reply({ question, text });
+      setReplyText("");
     } catch {
       setError("Couldn't update the board. Try again.");
     } finally {
@@ -91,6 +122,34 @@ export function DiagnosticBranchView({
       <p className="ff-branch-helper" id={helperId}>
         Choose the answer that matches what you see.
       </p>
+      {reply ? (
+        <form
+          className="ff-branch-reply"
+          onSubmit={handleReplySubmit}
+          aria-busy={busy}
+        >
+          <label htmlFor={replyInputId}>Or Tell FixFlow What You See</label>
+          <textarea
+            id={replyInputId}
+            name="reply"
+            rows={2}
+            value={replyText}
+            onChange={(event) => setReplyText(event.target.value)}
+            placeholder="e.g. The fan spins now, but the air is still warm."
+            autoComplete="off"
+            maxLength={600}
+            disabled={busy}
+            aria-describedby={replyHelperId}
+          />
+          <p className="ff-branch-reply-helper" id={replyHelperId}>
+            Not sure which button fits? Describe what changed or what
+            you&apos;ve tried.
+          </p>
+          <button type="submit" disabled={busy}>
+            Send to FixFlow
+          </button>
+        </form>
+      ) : null}
       {showVideoLink ? (
         <p className="ff-branch-video-link-row">
           <a className="ff-branch-video-link" href="#ff-step-video">

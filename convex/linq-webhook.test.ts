@@ -267,6 +267,71 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     );
   });
 
+  it("steers an existing Linq session when the user replies with free text", async () => {
+    const t = convexTest({ schema, modules });
+    const created = await t.mutation(api.sessions.create, {
+      symptom: "Daikin AC blinking E4",
+      source: "linq",
+      linqThreadId: "chat_abc",
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResponse({ success: true, data: { web: [] } });
+      }
+      if (url.includes("tokenfactory.nebius.com")) {
+        return sseResponse([BOARD]);
+      }
+      if (url.includes("api.linqapp.com")) {
+        return jsonResponse({ chat_id: "chat_abc", message: { id: "msg_out_3" } }, 202);
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const replyText = "The fan is spinning but the air is still warm.";
+    const response = await t.fetch(
+      "/webhooks/linq",
+      signedRequest(inboundPayload("evt_freeform", replyText)),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, slug: created.slug });
+
+    const view = await t.query(api.sessions.getByThread, {
+      linqThreadId: "chat_abc",
+    });
+    expect(view?.session.currentStepIndex).toBe(1);
+    expect(view?.session.openuiMarkup).toBe(BOARD);
+    expect(view?.session.videoStatus).toBe("pending");
+    expect(view?.events.map((event) => event.role)).toEqual([
+      "user",
+      "user",
+      "agent",
+    ]);
+    expect(view?.events[1].text).toBe(replyText);
+    expect(view?.events[1].channel).toBe("linq");
+
+    const nebiusCall = fetchMock.mock.calls.find((call) =>
+      String(call[0]).includes("tokenfactory.nebius.com"),
+    ) as unknown as [string, RequestInit];
+    const body = JSON.parse(String(nebiusCall[1].body));
+    expect(
+      body.messages.some((message: { content: string }) =>
+        message.content.includes(replyText),
+      ),
+    ).toBe(true);
+
+    const linqCall = fetchMock.mock.calls.find((call) =>
+      String(call[0]).includes("api.linqapp.com"),
+    ) as unknown as [string, RequestInit];
+    const linqBody = JSON.parse(String(linqCall[1].body));
+    expect(linqBody.message.parts[0].value).toContain(
+      `${APP_URL}/s/${created.slug}`,
+    );
+  });
+
   it("acknowledges Linq opt-out send rejections without retrying", async () => {
     const t = convexTest({ schema, modules });
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

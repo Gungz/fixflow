@@ -253,6 +253,126 @@ export const startDiagnosis = action({
   },
 });
 
+const MAX_REPLY_LENGTH = 600;
+
+async function runFollowUpTurn(
+  ctx: ActionCtx,
+  input: {
+    sessionId: Id<"sessions">;
+    question?: string;
+    eventText: string;
+    previousAnswer: string;
+  },
+): Promise<{ markup: string; fallbackUsed: boolean; safetyBlocked: boolean }> {
+  const view = await ctx.runQuery(internal.sessions.getForAction, {
+    sessionId: input.sessionId,
+  });
+  if (!view) {
+    throw new Error("Session not found");
+  }
+
+  const channel = view.session.source === "linq" ? "linq" : "web";
+
+  await ctx.runMutation(internal.sessions.setGenerating, {
+    sessionId: input.sessionId,
+    isGenerating: true,
+  });
+
+  try {
+    await ctx.runMutation(internal.sessions.appendEvent, {
+      sessionId: input.sessionId,
+      role: "user",
+      channel,
+      text: input.eventText,
+    });
+
+    const history = [
+      ...view.events.map((event) => ({
+        role: event.role,
+        text: event.text,
+      })),
+      { role: "user" as const, text: input.eventText },
+    ];
+
+    const adapters = buildAdapters();
+    const previousVideo = extractVideoGuide(view.session.openuiMarkup);
+    const result = await runTurn(
+      {
+        symptom: view.session.title,
+        safetyLevel: view.session.safetyLevel,
+        history,
+      },
+      {
+        scrapeUrl: adapters.scrapeUrl,
+        searchSources: adapters.searchSources,
+        generateBoard: adapters.generateBoard,
+        verify: async (verifyInput) => {
+          const latestUser = [...verifyInput.history]
+            .reverse()
+            .find((event) => event.role === "user")?.text;
+          const verifyText =
+            latestUser && !verifyInput.symptom.includes(latestUser)
+              ? `${verifyInput.symptom} ${latestUser}`
+              : verifyInput.symptom;
+          return maybeVerify(ctx, input.sessionId, channel, {
+            symptom: verifyText,
+            history: verifyInput.history,
+            manual: verifyInput.manual,
+            generatePlan: adapters.generateVerificationPlan,
+          });
+        },
+      },
+    );
+
+    const branch = extractBranch(result.markup);
+    const hasBranch = Boolean(branch) && !result.safetyBlocked;
+    const agentText =
+      branch?.question ??
+      (result.safetyBlocked
+        ? "Hazard detected — contact a licensed technician."
+        : "Diagnosis updated.");
+
+    await ctx.runMutation(internal.sessions.completeTurn, {
+      sessionId: input.sessionId,
+      markup: result.markup,
+      agentText,
+      advanceStep: true,
+      manualUrl: result.scrapedUrl,
+      manualTitle: result.scrapedTitle,
+      manualExcerpt: result.scrapedExcerpt,
+      videoStatus: hasBranch ? "pending" : "none",
+      videoQuestion: hasBranch ? branch?.question : undefined,
+    });
+
+    if (hasBranch && branch) {
+      await ctx.scheduler.runAfter(0, internal.actions.resolveStepVideo, {
+        sessionId: input.sessionId,
+        question: branch.question,
+        instruction: branch.instruction || undefined,
+        ...(input.question
+          ? {
+              previousQuestion: input.question,
+              previousAnswer: input.previousAnswer,
+            }
+          : {}),
+        excludeVideoUrl: previousVideo?.url,
+      });
+    }
+
+    return {
+      markup: result.markup,
+      fallbackUsed: result.fallbackUsed,
+      safetyBlocked: result.safetyBlocked,
+    };
+  } catch (error) {
+    await ctx.runMutation(internal.sessions.setGenerating, {
+      sessionId: input.sessionId,
+      isGenerating: false,
+    });
+    throw error;
+  }
+}
+
 export const submitBranch = action({
   args: {
     sessionId: v.id("sessions"),
@@ -261,110 +381,38 @@ export const submitBranch = action({
   },
   returns: turnResultValidator,
   handler: async (ctx, args) => {
-    const view = await ctx.runQuery(internal.sessions.getForAction, {
-      sessionId: args.sessionId,
-    });
-    if (!view) {
-      throw new Error("Session not found");
-    }
-
-    const channel = view.session.source === "linq" ? "linq" : "web";
     const branchText = `${args.answer}: ${args.question}`;
-
-    await ctx.runMutation(internal.sessions.setGenerating, {
+    return runFollowUpTurn(ctx, {
       sessionId: args.sessionId,
-      isGenerating: true,
+      question: args.question,
+      eventText: branchText,
+      previousAnswer: args.answer,
     });
+  },
+});
 
-    try {
-      await ctx.runMutation(internal.sessions.appendEvent, {
-        sessionId: args.sessionId,
-        role: "user",
-        channel,
-        text: branchText,
-      });
-
-      const history = [
-        ...view.events.map((event) => ({
-          role: event.role,
-          text: event.text,
-        })),
-        { role: "user" as const, text: branchText },
-      ];
-
-      const adapters = buildAdapters();
-      const previousVideo = extractVideoGuide(view.session.openuiMarkup);
-      const result = await runTurn(
-        {
-          symptom: view.session.title,
-          safetyLevel: view.session.safetyLevel,
-          history,
-        },
-        {
-          scrapeUrl: adapters.scrapeUrl,
-          searchSources: adapters.searchSources,
-          generateBoard: adapters.generateBoard,
-          verify: async (verifyInput) => {
-            const latestUser = [...verifyInput.history]
-              .reverse()
-              .find((event) => event.role === "user")?.text;
-            const verifyText =
-              latestUser && !verifyInput.symptom.includes(latestUser)
-                ? `${verifyInput.symptom} ${latestUser}`
-                : verifyInput.symptom;
-            return maybeVerify(ctx, args.sessionId, channel, {
-              symptom: verifyText,
-              history: verifyInput.history,
-              manual: verifyInput.manual,
-              generatePlan: adapters.generateVerificationPlan,
-            });
-          },
-        },
-      );
-
-      const branch = extractBranch(result.markup);
-      const hasBranch = Boolean(branch) && !result.safetyBlocked;
-      const agentText =
-        branch?.question ??
-        (result.safetyBlocked
-          ? "Hazard detected — contact a licensed technician."
-          : "Diagnosis updated.");
-
-      await ctx.runMutation(internal.sessions.completeTurn, {
-        sessionId: args.sessionId,
-        markup: result.markup,
-        agentText,
-        advanceStep: true,
-        manualUrl: result.scrapedUrl,
-        manualTitle: result.scrapedTitle,
-        manualExcerpt: result.scrapedExcerpt,
-        videoStatus: hasBranch ? "pending" : "none",
-        videoQuestion: hasBranch ? branch?.question : undefined,
-      });
-
-      if (hasBranch && branch) {
-        await ctx.scheduler.runAfter(0, internal.actions.resolveStepVideo, {
-          sessionId: args.sessionId,
-          question: branch.question,
-          instruction: branch.instruction || undefined,
-          previousQuestion: args.question,
-          previousAnswer: args.answer,
-          excludeVideoUrl: previousVideo?.url,
-        });
-      }
-
-      return {
-        markup: result.markup,
-        fallbackUsed: result.fallbackUsed,
-        safetyBlocked: result.safetyBlocked,
-      };
-    } catch (error) {
-      await ctx.runMutation(internal.sessions.setGenerating, {
-        sessionId: args.sessionId,
-        isGenerating: false,
-      });
-      throw error;
+export const submitReply = action({
+  args: {
+    sessionId: v.id("sessions"),
+    question: v.optional(v.string()),
+    text: v.string(),
+  },
+  returns: turnResultValidator,
+  handler: async (ctx, args) => {
+    const text = args.text.trim();
+    if (!text) {
+      throw new Error("Reply is required");
     }
+    if (text.length > MAX_REPLY_LENGTH) {
+      throw new Error("Reply is too long");
+    }
+    const question = args.question?.trim() || undefined;
+    return runFollowUpTurn(ctx, {
+      sessionId: args.sessionId,
+      question,
+      eventText: text,
+      previousAnswer: text,
+    });
   },
 });
 

@@ -8,12 +8,18 @@ export type BranchSelection = {
   answer: string;
 };
 
+export type FreeformReply = {
+  question: string;
+  text: string;
+};
+
 export type VideoStatus = "pending" | "ready" | "none";
 
 export type BoardActions = {
   checkedTools: string[];
   onToggleTool?: (tool: string) => void;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
+  onReply?: (reply: FreeformReply) => void | Promise<void>;
   provenance?: BoardProvenance;
   isGenerating?: boolean;
   videoStatus?: VideoStatus;

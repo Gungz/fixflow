@@ -6,7 +6,7 @@ import type { VideoStatus } from "../src/components/openui/context";
 import { applyStepVideo } from "../src/lib/orchestrator";
 import type { VideoGuideRef } from "../src/lib/videos";
 
-type Scenario = "lamp" | "no-video" | "failure" | "hazard";
+type Scenario = "lamp" | "no-video" | "failure" | "hazard" | "fallback";
 
 type HarnessState = {
   step: 0 | 1;
@@ -39,11 +39,16 @@ tools = ToolsChecklist(["Spare bulb", "Dry cloth"])`;
 const HAZARD_BOARD = `root = Board([safety])
 safety = SafetyBanner("call_pro", "Potential gas hazard detected. Stop and contact a licensed technician before continuing.")`;
 
+const FALLBACK_BOARD = `root = Board([safety, branch])
+safety = SafetyBanner("safe", "Start with a safe visual check and confirm the device is powered off before touching anything.")
+branch = DiagnosticBranch("What changed after the last step?", "Better", "Worse", "Compare how the device behaves now with how it behaved before the last step.")`;
+
 function parseScenario(value: string | null): Scenario {
   if (
     value === "no-video" ||
     value === "failure" ||
     value === "hazard" ||
+    value === "fallback" ||
     value === "lamp"
   ) {
     return value;
@@ -146,7 +151,7 @@ function Harness() {
     return () => window.clearTimeout(timer);
   }, [scenario, state.videoStatus, state.step]);
 
-  async function handleBranch() {
+  async function advanceBoard() {
     if (scenario === "failure") {
       await sleep(550);
       throw new Error("Mocked branch failure");
@@ -176,11 +181,15 @@ function Harness() {
   const baseBoard =
     scenario === "hazard"
       ? HAZARD_BOARD
-      : state.step === 0
-        ? TURN_ONE_BOARD
-        : TURN_TWO_BOARD;
+      : scenario === "fallback" && state.step === 0
+        ? FALLBACK_BOARD
+        : state.step === 0
+          ? TURN_ONE_BOARD
+          : TURN_TWO_BOARD;
   const stepVideo =
-    scenario === "hazard" || state.videoStatus !== "ready"
+    scenario === "hazard" ||
+    (scenario === "fallback" && state.step === 0) ||
+    state.videoStatus !== "ready"
       ? null
       : state.step === 0
         ? OUTLET_VIDEO
@@ -212,7 +221,8 @@ function Harness() {
         isGenerating={isGenerating}
         videoStatus={scenario === "hazard" ? "none" : state.videoStatus}
         onToggleTool={handleToggleTool}
-        onBranch={scenario === "hazard" ? undefined : handleBranch}
+        onBranch={scenario === "hazard" ? undefined : advanceBoard}
+        onReply={scenario === "hazard" ? undefined : advanceBoard}
       />
     </main>
   );

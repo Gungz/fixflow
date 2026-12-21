@@ -422,6 +422,37 @@ describe("Phase 7 — Monid tool gateway", () => {
     );
   });
 
+  it("keeps the previously verified video on follow-up branch turns", async () => {
+    const existingVideo = {
+      title: "Monid verified walkthrough",
+      url: "https://www.youtube.com/watch?v=abc123XYZ",
+      note: "Transcript verified via Monid · HVAC Tips.",
+    };
+    const result = await runTurn(
+      {
+        symptom: "Daikin AC blinking E4",
+        safetyLevel: "caution",
+        history: [
+          { role: "user", text: "Daikin AC blinking E4" },
+          { role: "agent", text: "Did it reset?" },
+          { role: "user", text: "Yes: Did it reset?" },
+        ],
+        existingVideo,
+      },
+      {
+        scrapeUrl: vi.fn(),
+        generateBoard: vi.fn(async () => BOARD),
+      },
+    );
+
+    expect(result.video).toEqual(existingVideo);
+    expect(result.markup).toContain("Monid verified walkthrough");
+    expect(result.markup).not.toContain("VNDfZEKwbAE");
+    expect(result.markup.split("\n")[0]).toBe(
+      "root = Board([safety, branch, stepVideoGuide])",
+    );
+  });
+
   it("does not call Monid video discovery on follow-up branch turns", async () => {
     const findVideoGuide = vi.fn(async () => null);
     await runTurn(

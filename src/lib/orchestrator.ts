@@ -1,3 +1,4 @@
+import { canonicalizeBoardMarkup } from "./board";
 import type { ChatMessage } from "./nebius";
 import {
   buildManualContextMessage,
@@ -46,6 +47,7 @@ export type RunTurnInput = {
   safetyLevel: SafetyLevel;
   history: HistoryEvent[];
   verification?: VerificationContext;
+  existingVideo?: VideoGuideRef | null;
 };
 
 export type RunTurnAdapters = {
@@ -419,10 +421,10 @@ export async function runTurn(
   let scrapeError: string | undefined;
   let scrapedManual: ScrapedManual | undefined;
   let videoGuide: VideoGuideRef | undefined =
-    findCuratedVideo(input.symptom) ?? undefined;
+    input.existingVideo ?? findCuratedVideo(input.symptom) ?? undefined;
   const directVideo = extractVideoLinks(input.symptom)[0];
   if (directVideo) videoGuide = directVideo;
-  let manualVideoFound = false;
+  let manualVideoFound = Boolean(input.existingVideo);
 
   const isFirstTurn = !input.history.some((event) => event.role === "agent");
   const videoDiscoveryPromise =
@@ -437,7 +439,7 @@ export async function runTurn(
     scrapedTitle = manual.title?.trim() || undefined;
     scrapedExcerpt = extractSourceExcerpt(manual.markdown, input.symptom);
     const manualVideo = extractVideoLinks(manual.markdown)[0];
-    if (manualVideo) {
+    if (manualVideo && !input.existingVideo) {
       videoGuide = manualVideo;
       manualVideoFound = true;
     }
@@ -531,7 +533,7 @@ export async function runTurn(
     const withReceipt = verification
       ? ensureReceipt(markup, verification)
       : markup;
-    return ensureVideo(withReceipt, videoGuide);
+    return canonicalizeBoardMarkup(ensureVideo(withReceipt, videoGuide));
   };
 
   try {

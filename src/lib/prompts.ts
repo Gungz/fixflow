@@ -23,6 +23,9 @@ Respond ONLY with valid OpenUI Lang code. Do not wrap it in prose or markdown fe
 
 Always use this structure:
 - Root statement: root = Board([...]) where Board wraps the components in display order.
+- Keep root Board children in this exact canonical order, omitting any component you do not need:
+  SafetyBanner, DiagnosticBranch, ToolsChecklist, StepTimer, VerifyReceipt, VideoGuide.
+  VideoGuide always goes last.
 - Every board starts with SafetyBanner.
 - Use only these six FixFlow components and their EXACT positional signatures:
   SafetyBanner(level, message)

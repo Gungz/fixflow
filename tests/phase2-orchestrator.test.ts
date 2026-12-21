@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  canonicalizeBoardMarkup,
+  extractVideoGuide,
+} from "@/lib/board";
+import {
   buildRepairSourceQuery,
   extractSourceExcerpt,
   isLikelyValidBoard,
@@ -342,6 +346,42 @@ describe("Phase 2 — system prompt and orchestrator", () => {
     expect(result.markup).toContain("root = Board(");
     expect(result.markup).toContain("SafetyBanner");
     expect(result.markup).toContain("DiagnosticBranch");
+  });
+
+  it("normalizes board component order and drops duplicate component types", () => {
+    const unordered = `root = Board([video, tools, branch, safety, receipt, extraBranch])
+video = VideoGuide("Walkthrough", "https://www.youtube.com/watch?v=abc123XYZ", "Verified")
+tools = ToolsChecklist(["Screwdriver"])
+branch = DiagnosticBranch("Did it reset?", "Yes", "No")
+safety = SafetyBanner("caution", "Unplug it first.")
+receipt = VerifyReceipt("Max load", "1800", "sbx_real_123")
+extraBranch = DiagnosticBranch("Duplicate?", "Yes", "No")`;
+
+    const canonical = canonicalizeBoardMarkup(unordered);
+    expect(canonical.split("\n")[0]).toBe(
+      "root = Board([safety, branch, tools, receipt, video])",
+    );
+    expect(canonical).not.toContain("extraBranch");
+    expect(canonical.indexOf("SafetyBanner(")).toBeLessThan(
+      canonical.indexOf("DiagnosticBranch("),
+    );
+    expect(canonical.indexOf("DiagnosticBranch(")).toBeLessThan(
+      canonical.indexOf("ToolsChecklist("),
+    );
+    expect(canonical.indexOf("ToolsChecklist(")).toBeLessThan(
+      canonical.indexOf("VerifyReceipt("),
+    );
+    expect(canonical.indexOf("VerifyReceipt(")).toBeLessThan(
+      canonical.indexOf("VideoGuide("),
+    );
+
+    expect(
+      extractVideoGuide(canonical),
+    ).toEqual({
+      title: "Walkthrough",
+      url: "https://www.youtube.com/watch?v=abc123XYZ",
+      note: "Verified",
+    });
   });
 
   it("falls back when the model request throws", async () => {

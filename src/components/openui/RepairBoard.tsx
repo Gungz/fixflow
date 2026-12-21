@@ -3,6 +3,7 @@
 import type { OpenUIError } from "@openuidev/lang-core";
 import { Renderer } from "@openuidev/react-lang";
 import { useState } from "react";
+import { canonicalizeBoardMarkup } from "@/lib/board";
 import type { BoardProvenance } from "@/lib/sources";
 import {
   BoardActionsProvider,
@@ -71,6 +72,8 @@ export function RepairBoard({
     );
   }
 
+  const canonicalMarkup = canonicalizeBoardMarkup(markup);
+
   return (
     <BoardActionsProvider
       value={{
@@ -81,7 +84,11 @@ export function RepairBoard({
         isGenerating,
       }}
     >
-      <BoardRenderer key={markup} markup={markup} isStreaming={isStreaming} />
+      <BoardRenderer
+        key={canonicalMarkup}
+        markup={canonicalMarkup}
+        isStreaming={isStreaming}
+      />
     </BoardActionsProvider>
   );
 }

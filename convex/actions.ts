@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, type ActionCtx } from "./_generated/server";
+import { extractVideoGuide } from "../src/lib/board";
 import {
   createFirecrawlScraper,
   createFirecrawlSearcher,
@@ -281,6 +282,7 @@ export const submitBranch = action({
           symptom: view.session.title,
           safetyLevel: view.session.safetyLevel,
           history,
+          existingVideo: extractVideoGuide(view.session.openuiMarkup),
         },
         {
           scrapeUrl: adapters.scrapeUrl,

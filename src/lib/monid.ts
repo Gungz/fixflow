@@ -267,14 +267,8 @@ export function createMonidClient({
     async getYouTubeTranscript(videoUrl, language = "en") {
       const id = youtubeVideoId(videoUrl);
       const attempts: Array<Record<string, string>> = [
-        { url: videoUrl, language },
-        ...(id
-          ? [
-              { videoId: id, language },
-              { id, language },
-              { video: id, language },
-            ]
-          : []),
+        { video: videoUrl, language },
+        ...(id && id !== videoUrl ? [{ video: id, language }] : []),
       ];
 
       let lastError: unknown;

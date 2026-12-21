@@ -107,7 +107,7 @@ describe("Phase 7 — Monid tool gateway", () => {
       endpoint: "/free/youtube/transcript",
       input: {
         body: {
-          url: "https://www.youtube.com/watch?v=VNDfZEKwbAE",
+          video: "https://www.youtube.com/watch?v=VNDfZEKwbAE",
           language: "en",
         },
       },
@@ -115,12 +115,12 @@ describe("Phase 7 — Monid tool gateway", () => {
     });
   });
 
-  it("retries the transcript request with a video id if the provider rejects url", async () => {
+  it("retries the transcript request with a video id if the provider rejects the URL", async () => {
     const fetchImpl = fakeFetch(async (_input, init) => {
       const body = JSON.parse(String(init?.body)) as {
-        input: { body: { url?: string; videoId?: string } };
+        input: { body: { video?: string } };
       };
-      if (body.input.body.url) {
+      if (body.input.body.video?.startsWith("http")) {
         return jsonResponse(
           {
             status: "COMPLETED",
@@ -152,7 +152,7 @@ describe("Phase 7 — Monid tool gateway", () => {
       ),
     );
     expect(secondBody.input.body).toEqual({
-      videoId: "VNDfZEKwbAE",
+      video: "VNDfZEKwbAE",
       language: "en",
     });
   });
@@ -345,9 +345,9 @@ describe("Phase 7 — Monid tool gateway", () => {
         });
       }
       const transcriptBody = JSON.parse(String(init?.body)) as {
-        input: { body: { url: string } };
+        input: { body: { video: string } };
       };
-      if (transcriptBody.input.body.url.includes("firstVideo1")) {
+      if (transcriptBody.input.body.video.includes("firstVideo1")) {
         return jsonResponse({
           status: "COMPLETED",
           providerResponse: { httpStatus: 200 },

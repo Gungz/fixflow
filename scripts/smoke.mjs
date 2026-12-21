@@ -456,7 +456,7 @@ async function monidCommand(flags) {
     try {
       console.log(`[live] fetching transcript through Monid: ${url}`);
       const transcript = await runMonid("sft", "/free/youtube/transcript", {
-        body: { url, language: "en" },
+        body: { video: url, language: "en" },
       });
       const text = String(
         transcript?.text ??

@@ -74,8 +74,8 @@ FixFlow is a helper, not a replacement for a licensed professional. Symptoms inv
 > The app is hosted on Vercel and backed by the Convex cloud deployment, so there is no tunnel to keep alive. Local development still runs at `http://localhost:3000`.
 
 - **App:** `https://fixflow-teal.vercel.app`
-- **E4 hero board** (dynamic Firecrawl source + real Luxor verification receipt):
-  `https://fixflow-teal.vercel.app/s/daikin-ac-blinking-e4-dwc0`
+- **E4 hero board** (dynamic Firecrawl source + real Luxor verification receipt + Monid-verified video):
+  `https://fixflow-teal.vercel.app/s/daikin-ac-blinking-e4-802q`
 - **Lamp branch board** (sources + video):
   `https://fixflow-teal.vercel.app/s/my-lamp-flickers-when-i-switch-it-on-d918`
 - **Safety gate board** (`call_pro`, no DIY branch):
@@ -153,10 +153,10 @@ Test coverage highlights: session creation and slug lookup, OpenUI render + fall
 | `npm run smoke:worker -- --verify` | Real sandbox ran: `stdout=24`, returned a real `sandbox_id` |
 | `npm run smoke:web -- --live --branch` | AI diagnosis + branch answer generated and persisted |
 | `npm run smoke:safety` | Gas smell triggered `call_pro` with no verification call |
-| `npm run smoke:luxor` | E4 diagnosis auto-discovered a Daikin service manual via Firecrawl search, persisted its excerpt, and returned a real receipt from the direct Luxor SDK Convex action (latest verified board: `daikin-ac-blinking-e4-dwc0`, sandbox id `01a29768-3a48-7adc-8db6-d9beba2efc3f`) |
+| `npm run smoke:luxor` | E4 diagnosis auto-discovered a Daikin service manual via Firecrawl search, persisted its excerpt, returned a real receipt from the direct Luxor SDK Convex action, and embedded a Monid transcript-verified video (latest verified board: `daikin-ac-blinking-e4-802q`, sandbox id `01a29782-a16b-7045-b2e4-6252e8df2e99`) |
 | `npm run smoke:firecrawl -- --url "https://example.com" --diagnose` | Firecrawl scrape + URL diagnosis passed |
 | `npm run smoke:linq` | Env preflight passed; unsigned webhook returned `401` |
-| `npm run smoke:monid` | Pending live run: requires `MONID_API_KEY` in `.env.local`; uses only free Monid endpoints (`maxCost: 0`) |
+| `npm run smoke:monid` | Passed: Monid free YouTube search returned 5 candidates and verified a Daikin E4 transcript (`gZKbkLISLrk`, 4,800 chars); uses only free Monid endpoints (`maxCost: 0`) |
 
 ---
 

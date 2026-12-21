@@ -4,6 +4,7 @@ import { defineComponent } from "@openuidev/react-lang";
 import { useId, useState } from "react";
 import { z } from "zod";
 import { useBoardActions } from "./context";
+import { SourceFooter } from "./SourceFooter";
 
 export function ToolsChecklistView({ items }: { items: string[] }) {
   const actions = useBoardActions();
@@ -42,6 +43,7 @@ export function ToolsChecklistView({ items }: { items: string[] }) {
           );
         })}
       </ul>
+      <SourceFooter role="step" provenance={actions?.provenance} />
     </fieldset>
   );
 }

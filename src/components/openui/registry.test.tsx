@@ -12,13 +12,14 @@ timer = StepTimer("Pressure settle", 90, "Wait 2 minutes before checking pressur
 receipt = VerifyReceipt("Voltage drop", "11.8 V", "sbx_verify_123")`;
 
 describe("OpenUI FixFlow component registry (T2)", () => {
-  it("registers all five FixFlow components and exposes them in the prompt", () => {
+  it("registers all six FixFlow components and exposes them in the prompt", () => {
     for (const name of [
       "SafetyBanner",
       "DiagnosticBranch",
       "ToolsChecklist",
       "StepTimer",
       "VerifyReceipt",
+      "VideoGuide",
     ]) {
       expect(fixflowLibrary.components[name]).toBeDefined();
       expect(fixflowLibrary.prompt()).toContain(name);
@@ -133,6 +134,38 @@ describe("OpenUI FixFlow component registry (T2)", () => {
 
     const fallback = await screen.findByTestId("board-fallback");
     expect(fallback).toHaveTextContent(/couldn't display this board/i);
+  });
+
+  it("renders source footers and an embedded video guide from markup", () => {
+    const markup = `root = Board([safety, branch, video])
+safety = SafetyBanner("caution", "Unplug the lamp first.")
+branch = DiagnosticBranch("Does another outlet work?", "Yes", "No")
+video = VideoGuide("Flickering light fix", "https://www.youtube.com/watch?v=nIQyVf7zzmw", "Watch before checking the bulb.")`;
+
+    render(
+      <RepairBoard
+        markup={markup}
+        checkedTools={[]}
+        provenance={{
+          manual: { url: "https://example.com/manual", title: "Lamp Manual" },
+          modelLabel: "Nebius AI",
+        }}
+        onToggleTool={vi.fn()}
+        onBranch={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: /lamp manual/i }),
+    ).toHaveAttribute("href", "https://example.com/manual");
+    expect(screen.getAllByText("FixFlow safety rules").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Nebius AI").length).toBeGreaterThan(0);
+    expect(
+      screen.getByTitle("Flickering light fix"),
+    ).toHaveAttribute(
+      "src",
+      "https://www.youtube-nocookie.com/embed/nIQyVf7zzmw",
+    );
   });
 
   it("shows a waiting state for empty markup instead of the error fallback", () => {

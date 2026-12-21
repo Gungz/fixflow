@@ -3,6 +3,7 @@
 import { defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
 import { useBoardActions, type BranchSelection } from "./context";
+import { SourceFooter } from "./SourceFooter";
 
 export function DiagnosticBranchView({
   question,
@@ -37,6 +38,7 @@ export function DiagnosticBranchView({
           {noLabel}
         </button>
       </div>
+      <SourceFooter role="step" provenance={actions?.provenance} />
     </section>
   );
 }

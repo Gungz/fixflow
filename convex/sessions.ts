@@ -176,6 +176,8 @@ export const completeTurn = internalMutation({
     markup: v.string(),
     agentText: v.string(),
     advanceStep: v.boolean(),
+    manualUrl: v.optional(v.string()),
+    manualTitle: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
@@ -189,6 +191,8 @@ export const completeTurn = internalMutation({
       openuiMarkup: args.markup,
       currentStepIndex,
       isGenerating: false,
+      ...(args.manualUrl ? { manualUrl: args.manualUrl } : {}),
+      ...(args.manualTitle ? { manualTitle: args.manualTitle } : {}),
       ...(args.advanceStep ? { status: "repairing" as const } : {}),
     });
     await ctx.db.insert("events", {

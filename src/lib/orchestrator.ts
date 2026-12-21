@@ -2,9 +2,15 @@ import type { ChatMessage } from "./nebius";
 import {
   buildManualContextMessage,
   buildVerificationContextMessage,
+  buildVideoContextMessage,
   FIXFLOW_SYSTEM_PROMPT,
 } from "./prompts";
 import { detectFirstUrl } from "./url";
+import {
+  extractVideoLinks,
+  findCuratedVideo,
+  type VideoGuideRef,
+} from "./videos";
 
 export type VerificationContext = {
   label: string;
@@ -45,6 +51,8 @@ export type RunTurnResult = {
   fallbackUsed: boolean;
   safetyBlocked: boolean;
   scrapedUrl?: string;
+  scrapedTitle?: string;
+  video?: VideoGuideRef;
   scrapeError?: string;
   generationError?: string;
 };
@@ -113,6 +121,73 @@ export function ensureReceipt(
   return `${markup.replace(rootMatch[0], updatedRoot)}\n${receiptStatement}`;
 }
 
+function stripUnverifiedVideos(markup: string, allowedUrls: string[]): string {
+  const statementPattern =
+    /^([A-Za-z_]\w*)\s*=\s*VideoGuide\s*\(([^\n]*)\)\s*$/gm;
+  const matches = Array.from(markup.matchAll(statementPattern));
+  const removed: string[] = [];
+  let result = markup;
+
+  for (const match of matches) {
+    const allowed = allowedUrls.some((url) => match[2].includes(url));
+    if (!allowed) {
+      removed.push(match[1]);
+      result = result.replace(match[0], "");
+    }
+  }
+
+  if (removed.length === 0) return result;
+
+  const rootMatch = result.match(/^root\s*=\s*Board\s*\(\[([\s\S]*?)\]\)/m);
+  if (rootMatch) {
+    const children = rootMatch[1]
+      .split(",")
+      .map((child) => child.trim())
+      .filter((child) => child.length > 0 && !removed.includes(child))
+      .join(", ");
+    result = result.replace(rootMatch[0], `root = Board([${children}])`);
+  }
+
+  return result.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export function ensureVideo(
+  markup: string,
+  video?: VideoGuideRef | null,
+): string {
+  if (!video) return markup;
+
+  const result = stripUnverifiedVideos(markup, [video.url]);
+  if (
+    result.includes("VideoGuide(") &&
+    result.includes(JSON.stringify(video.url))
+  ) {
+    return result;
+  }
+
+  const statement = `stepVideoGuide = VideoGuide(${JSON.stringify(
+    video.title,
+  )}, ${JSON.stringify(video.url)}, ${JSON.stringify(video.note ?? "")})`;
+  const rootMatch = result.match(/^root\s*=\s*Board\s*\(\[([\s\S]*?)\]\)/m);
+
+  if (!rootMatch) {
+    const fallback = buildFallbackMarkup("safe");
+    const fallbackRoot = fallback.match(
+      /^root\s*=\s*Board\s*\(\[([\s\S]*?)\]\)/m,
+    );
+    if (!fallbackRoot) return result;
+    const updatedFallback = fallback.replace(
+      fallbackRoot[0],
+      `root = Board([${fallbackRoot[1].trimEnd()}, stepVideoGuide])`,
+    );
+    return `${updatedFallback}\n${statement}`;
+  }
+
+  const children = rootMatch[1].trimEnd();
+  const updatedRoot = `root = Board([${children}, stepVideoGuide])`;
+  return `${result.replace(rootMatch[0], updatedRoot)}\n${statement}`;
+}
+
 export function extractBranch(markup: string): {
   question: string;
   yesLabel: string;
@@ -161,12 +236,21 @@ export async function runTurn(
   ];
 
   let scrapedUrl: string | undefined;
+  let scrapedTitle: string | undefined;
   let scrapeError: string | undefined;
+  let videoGuide: VideoGuideRef | undefined =
+    findCuratedVideo(input.symptom) ?? undefined;
+  const directVideo = extractVideoLinks(input.symptom)[0];
+  if (directVideo) videoGuide = directVideo;
+
   const url = detectFirstUrl(input.symptom);
   if (url) {
     try {
       const manual = await adapters.scrapeUrl(url);
       scrapedUrl = manual.url || url;
+      scrapedTitle = manual.title?.trim() || undefined;
+      const manualVideo = extractVideoLinks(manual.markdown)[0];
+      if (manualVideo) videoGuide = manualVideo;
       messages.push({
         role: "user",
         content: buildManualContextMessage({
@@ -187,34 +271,51 @@ export async function runTurn(
     });
   }
 
-  const withReceipt = (markup: string) =>
-    input.verification ? ensureReceipt(markup, input.verification) : markup;
+  if (videoGuide) {
+    messages.push({
+      role: "user",
+      content: buildVideoContextMessage(videoGuide),
+    });
+  }
+
+  const withExtras = (markup: string) => {
+    const withReceipt = input.verification
+      ? ensureReceipt(markup, input.verification)
+      : markup;
+    return ensureVideo(withReceipt, videoGuide);
+  };
 
   try {
     const raw = await adapters.generateBoard({ messages });
     const markup = normalizeMarkup(raw);
     if (!isLikelyValidBoard(markup)) {
       return {
-        markup: withReceipt(buildFallbackMarkup(input.safetyLevel)),
+        markup: withExtras(buildFallbackMarkup(input.safetyLevel)),
         fallbackUsed: true,
         safetyBlocked: false,
         scrapedUrl,
+        scrapedTitle,
+        video: videoGuide,
         scrapeError,
       };
     }
     return {
-      markup: withReceipt(markup),
+      markup: withExtras(markup),
       fallbackUsed: false,
       safetyBlocked: false,
       scrapedUrl,
+      scrapedTitle,
+      video: videoGuide,
       scrapeError,
     };
   } catch (error) {
     return {
-      markup: withReceipt(buildFallbackMarkup(input.safetyLevel)),
+      markup: withExtras(buildFallbackMarkup(input.safetyLevel)),
       fallbackUsed: true,
       safetyBlocked: false,
       scrapedUrl,
+      scrapedTitle,
+      video: videoGuide,
       scrapeError,
       generationError: error instanceof Error ? error.message : String(error),
     };

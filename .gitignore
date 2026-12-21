@@ -42,3 +42,5 @@ __pycache__/
 opencode.jsonc
 SKILLS_AUDIT.md
 DEMO_SCRIPT.md
+
+demos/

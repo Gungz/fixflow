@@ -19,6 +19,7 @@ describe("Phase 2 — system prompt and orchestrator", () => {
       "ToolsChecklist",
       "StepTimer",
       "VerifyReceipt",
+      "VideoGuide",
       "call_pro",
       "licensed",
       "AT MOST one",
@@ -42,10 +43,10 @@ describe("Phase 2 — system prompt and orchestrator", () => {
 
     const result = await runTurn(
       {
-        symptom: "Daikin AC blinking E4",
+        symptom: "Router light is red",
         safetyLevel: "safe",
         history: [
-          { role: "user", text: "Daikin AC blinking E4" },
+          { role: "user", text: "Router light is red" },
           { role: "agent", text: "Is the breaker tripped?" },
           { role: "user", text: "No: Is the breaker tripped?" },
         ],

@@ -2,6 +2,8 @@
 
 import { defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
+import { useBoardActions } from "./context";
+import { SourceFooter } from "./SourceFooter";
 
 export function VerifyReceiptView({
   label,
@@ -12,6 +14,7 @@ export function VerifyReceiptView({
   value: string | number;
   sandboxId: string;
 }) {
+  const actions = useBoardActions();
   return (
     <figure className="ff-receipt">
       <figcaption>Verified in Luxor Sandbox</figcaption>
@@ -20,6 +23,7 @@ export function VerifyReceiptView({
         <strong>{String(value)}</strong>
       </div>
       <code className="ff-receipt-sandbox">{sandboxId}</code>
+      <SourceFooter role="receipt" provenance={actions?.provenance} />
     </figure>
   );
 }

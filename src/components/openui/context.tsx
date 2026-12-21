@@ -1,5 +1,6 @@
 "use client";
 
+import type { BoardProvenance } from "@/lib/sources";
 import { createContext, useContext } from "react";
 
 export type BranchSelection = {
@@ -11,6 +12,7 @@ export type BoardActions = {
   checkedTools: string[];
   onToggleTool?: (tool: string) => void;
   onBranch?: (selection: BranchSelection) => void;
+  provenance?: BoardProvenance;
 };
 
 const BoardActionsContext = createContext<BoardActions | null>(null);

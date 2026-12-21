@@ -7,6 +7,7 @@ import { SafetyBanner } from "./SafetyBanner";
 import { StepTimer } from "./StepTimer";
 import { ToolsChecklist } from "./ToolsChecklist";
 import { VerifyReceipt } from "./VerifyReceipt";
+import { VideoGuide } from "./VideoGuide";
 
 export const Board = defineComponent({
   name: "Board",
@@ -20,6 +21,7 @@ export const Board = defineComponent({
         ToolsChecklist.ref,
         StepTimer.ref,
         VerifyReceipt.ref,
+        VideoGuide.ref,
       ]),
     ),
   }),

@@ -120,6 +120,8 @@ export const startDiagnosis = action({
         markup: result.markup,
         agentText,
         advanceStep: false,
+        manualUrl: result.scrapedUrl,
+        manualTitle: result.scrapedTitle,
       });
 
       return {
@@ -207,6 +209,8 @@ export const submitBranch = action({
         markup: result.markup,
         agentText,
         advanceStep: true,
+        manualUrl: result.scrapedUrl,
+        manualTitle: result.scrapedTitle,
       });
 
       return {

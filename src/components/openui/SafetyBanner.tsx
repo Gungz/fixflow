@@ -2,6 +2,8 @@
 
 import { defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
+import { useBoardActions } from "./context";
+import { SourceFooter } from "./SourceFooter";
 
 export const safetyLevelSchema = z.enum(["safe", "caution", "call_pro"]);
 export type SafetyLevel = z.infer<typeof safetyLevelSchema>;
@@ -13,6 +15,7 @@ export function SafetyBannerView({
   level: SafetyLevel;
   message: string;
 }) {
+  const actions = useBoardActions();
   const heading =
     level === "call_pro"
       ? "Stop — call a licensed technician"
@@ -31,6 +34,7 @@ export function SafetyBannerView({
       {level === "call_pro" ? (
         <p>Do not continue DIY steps. Contact a licensed professional.</p>
       ) : null}
+      <SourceFooter role="safety" provenance={actions?.provenance} />
     </section>
   );
 }

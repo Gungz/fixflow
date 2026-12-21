@@ -65,7 +65,7 @@ describe("Phase 2 — Convex actions", () => {
   it("advances the session on submitBranch and persists the next board (T3)", async () => {
     const t = convexTest({ schema, modules });
     const { sessionId, slug } = await t.mutation(api.sessions.create, {
-      symptom: "Daikin AC blinking E4",
+      symptom: "Router light is red",
       source: "web",
     });
 
@@ -112,7 +112,7 @@ describe("Phase 2 — Convex actions", () => {
   it("scrapes a manual URL with Firecrawl before calling Nebius (T7)", async () => {
     const t = convexTest({ schema, modules });
     const { sessionId, slug } = await t.mutation(api.sessions.create, {
-      symptom: "Daikin E4 https://example.com/manual",
+      symptom: "Check this manual https://example.com/manual",
       source: "web",
     });
 

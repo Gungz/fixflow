@@ -20,6 +20,8 @@ export default defineSchema({
     currentStepIndex: v.number(),
     toolsChecked: v.array(v.string()),
     openuiMarkup: v.string(),
+    manualUrl: v.optional(v.string()),
+    manualTitle: v.optional(v.string()),
     isGenerating: v.optional(v.boolean()),
     createdAt: v.number(),
   })

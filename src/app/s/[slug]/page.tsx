@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ConvexGate } from "@/components/ConvexGate";
 import type { BranchSelection } from "@/components/openui/context";
 import { RepairBoard } from "@/components/openui/RepairBoard";
+import { buildBoardProvenance } from "@/lib/sources";
 import { api } from "../../../../convex/_generated/api";
 
 function SessionInner() {
@@ -28,6 +29,12 @@ function SessionInner() {
   }
 
   const { session, events } = view;
+  const provenance = buildBoardProvenance({
+    title: session.title,
+    manualUrl: session.manualUrl,
+    manualTitle: session.manualTitle,
+    events,
+  });
 
   async function handleToggleTool(tool: string) {
     await toggleTool({ sessionId: session._id, tool });
@@ -62,6 +69,7 @@ function SessionInner() {
       <RepairBoard
         markup={session.openuiMarkup}
         checkedTools={session.toolsChecked}
+        provenance={provenance}
         onToggleTool={(tool) => {
           void handleToggleTool(tool);
         }}

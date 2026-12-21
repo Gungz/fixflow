@@ -3,6 +3,7 @@
 import type { OpenUIError } from "@openuidev/lang-core";
 import { Renderer } from "@openuidev/react-lang";
 import { useState } from "react";
+import type { BoardProvenance } from "@/lib/sources";
 import {
   BoardActionsProvider,
   type BranchSelection,
@@ -14,6 +15,7 @@ export type RepairBoardProps = {
   checkedTools: string[];
   onToggleTool?: (tool: string) => void;
   onBranch?: (selection: BranchSelection) => void;
+  provenance?: BoardProvenance;
   isStreaming?: boolean;
 };
 
@@ -56,6 +58,7 @@ export function RepairBoard({
   checkedTools,
   onToggleTool,
   onBranch,
+  provenance,
   isStreaming = false,
 }: RepairBoardProps) {
   if (!markup.trim()) {
@@ -67,7 +70,9 @@ export function RepairBoard({
   }
 
   return (
-    <BoardActionsProvider value={{ checkedTools, onToggleTool, onBranch }}>
+    <BoardActionsProvider
+      value={{ checkedTools, onToggleTool, onBranch, provenance }}
+    >
       <BoardRenderer key={markup} markup={markup} isStreaming={isStreaming} />
     </BoardActionsProvider>
   );

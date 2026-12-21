@@ -148,7 +148,10 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
       linqThreadId: "chat_abc",
     });
     expect(view?.session.source).toBe("linq");
-    expect(view?.session.openuiMarkup).toBe(BOARD);
+    expect(view?.session.openuiMarkup).toContain(
+      'branch = DiagnosticBranch("Did the light turn on?", "Yes", "No")',
+    );
+    expect(view?.session.openuiMarkup).toContain("VideoGuide(");
     expect(view?.events.map((event) => `${event.role}:${event.channel}`)).toEqual([
       "user:linq",
       "agent:linq",
@@ -224,7 +227,10 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
     const view = await t.query(api.sessions.getByThread, {
       linqThreadId: "chat_abc",
     });
-    expect(view?.session.openuiMarkup).toBe(BOARD);
+    expect(view?.session.openuiMarkup).toContain(
+      'branch = DiagnosticBranch("Did the light turn on?", "Yes", "No")',
+    );
+    expect(view?.session.openuiMarkup).toContain("VideoGuide(");
     expect(view?.session.currentStepIndex).toBe(1);
     expect(view?.events.map((event) => event.role)).toEqual([
       "user",

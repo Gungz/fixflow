@@ -138,7 +138,13 @@ describe("Phase 3 — Luxor verification through Convex actions (T8)", () => {
     const result = await t.action(api.actions.startDiagnosis, { sessionId });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(result.markup).toBe(BOARD);
+    expect(result.markup).toContain(
+      'safety = SafetyBanner("safe", "Check power.")',
+    );
+    expect(result.markup).toContain(
+      'branch = DiagnosticBranch("Did the light turn on?", "Yes", "No")',
+    );
+    expect(result.markup).toContain("VideoGuide(");
     expect(result.markup).not.toContain("VerifyReceipt");
 
     const view = await t.query(api.sessions.getBySlug, { slug });

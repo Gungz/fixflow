@@ -3,6 +3,8 @@
 import { defineComponent } from "@openuidev/react-lang";
 import { useEffect, useState } from "react";
 import { z } from "zod";
+import { useBoardActions } from "./context";
+import { SourceFooter } from "./SourceFooter";
 
 export function formatTimer(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -28,6 +30,7 @@ export function StepTimerView({
   durationSeconds: number;
   instruction?: string;
 }) {
+  const actions = useBoardActions();
   const total = Math.max(0, Math.floor(durationSeconds));
   const [state, setState] = useState<TimerState>({
     total,
@@ -83,6 +86,7 @@ export function StepTimerView({
           Reset
         </button>
       </div>
+      <SourceFooter role="step" provenance={actions?.provenance} />
     </section>
   );
 }

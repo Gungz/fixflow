@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** zai-org/GLM-5.3-Flash (Nebius Token Factory)
 - **Started:** 2026-12-21T04:50:02Z
-- **Last updated:** 2026-12-21T07:06:35Z
+- **Last updated:** 2026-12-21T07:31:27Z
 
 ## Partner evidence
 
@@ -30,3 +30,6 @@ Added per-step provenance and embedded video guides: step cards show a scraped s
 
 ### 2026-12-21 - c3d44c1
 Made repair-source discovery dynamic and expanded verification: Firecrawl `/v2/search` finds candidate manuals, the orchestrator ranks them, and `/v2/scrape` fetches the first source whose text contains the error code, with the matched excerpt persisted and shown on the board. Removed hardcoded error-code meanings and citations; verification now uses the fetched manual text or a generic AI planner before running in the sandbox. Added optional Monid YouTube search + transcript verification for `VideoGuide` and TinyFish source-search/fetch fallback; branch buttons lock and show `Updating repair board…` while the next board generates. Deployed the Next.js frontend to Vercel and moved Luxor sandbox verification into a Convex Node action using `@luxorai/sandbox`, so the live app needs no worker tunnel (`convex/luxorNode.ts`, `convex/actions.ts`, `src/lib/firecrawl.ts`, `src/lib/orchestrator.ts`, `src/lib/verification.ts`, `src/lib/luxor.ts`, `src/lib/monid.ts`, `src/components/openui/DiagnosticBranch.tsx`, `convex/schema.ts`, `.vercelignore`). Convex features: schema, mutations, actions.
+
+### 2026-12-21 - 190fe5c
+Fixed the Monid transcript request to match the live API schema (`video` field) and verified the live flow end to end: free YouTube search plus transcript verification now embeds a `Transcript verified via Monid` `VideoGuide` beside the Firecrawl source and real Luxor receipt on the live board. Added transcript-schema coverage in the offline Monid tests and updated smoke/docs (`src/lib/monid.ts`, `scripts/smoke.mjs`, `tests/phase7-monid.test.ts`, `README.md`). Convex features: schema, mutations, actions.

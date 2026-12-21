@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** zai-org/GLM-5.3-Flash (Nebius Token Factory)
 - **Started:** 2026-12-21T04:50:02Z
-- **Last updated:** 2026-12-21T07:31:27Z
+- **Last updated:** 2026-12-21T11:32:48Z
 
 ## Partner evidence
 
@@ -33,3 +33,6 @@ Made repair-source discovery dynamic and expanded verification: Firecrawl `/v2/s
 
 ### 2026-12-21 - 190fe5c
 Fixed the Monid transcript request to match the live API schema (`video` field) and verified the live flow end to end: free YouTube search plus transcript verification now embeds a `Transcript verified via Monid` `VideoGuide` beside the Firecrawl source and real Luxor receipt on the live board. Added transcript-schema coverage in the offline Monid tests and updated smoke/docs (`src/lib/monid.ts`, `scripts/smoke.mjs`, `tests/phase7-monid.test.ts`, `README.md`). Convex features: schema, mutations, actions.
+
+### 2026-12-21 - 09884c4
+Made the OpenUI board layout deterministic: components are canonicalized to `SafetyBanner → DiagnosticBranch → ToolsChecklist → StepTimer → VerifyReceipt → VideoGuide` both when a turn is saved and at render time, with duplicate component types removed and the prompt updated to request that order. Follow-up branch turns now reuse the previously verified video instead of reverting to a curated or missing one. Verified live: the fresh E4 board shows safety, branch, tools, timer, receipt, then video, and tapping a branch keeps the Monid-verified video unchanged (`src/lib/board.ts`, `src/lib/orchestrator.ts`, `src/lib/prompts.ts`, `convex/actions.ts`, `src/components/openui/RepairBoard.tsx`, `tests/phase2-orchestrator.test.ts`, `tests/phase7-monid.test.ts`). Convex features: schema, mutations, actions.

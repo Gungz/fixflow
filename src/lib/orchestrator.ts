@@ -2,11 +2,13 @@ import {
   canonicalizeBoardMarkup,
   extractBranch,
   extractBranchQuestion,
+  isLikelyValidBoard,
   normalizeBoardText,
   stripVideoGuides,
 } from "./board";
 import type { ChatMessage } from "./nebius";
 import {
+  BOARD_RETRY_MESSAGE,
   buildManualContextMessage,
   buildVerificationContextMessage,
   FIXFLOW_SYSTEM_PROMPT,
@@ -14,7 +16,7 @@ import {
 import { detectFirstUrl } from "./url";
 import type { VideoGuideRef } from "./videos";
 
-export { extractBranch, extractBranchQuestion };
+export { extractBranch, extractBranchQuestion, isLikelyValidBoard };
 
 export type VerificationContext = {
   label: string;
@@ -84,13 +86,6 @@ export function normalizeMarkup(raw: string): string {
   return normalizeBoardText(raw);
 }
 
-export function isLikelyValidBoard(markup: string): boolean {
-  const text = normalizeMarkup(markup);
-  if (!/^root\s*=\s*Board\s*\(/.test(text)) return false;
-  if (!/\bSafetyBanner\s*\(/.test(text)) return false;
-  return true;
-}
-
 export function buildHazardMarkup(): string {
   return `root = Board([safety])
 safety = SafetyBanner("call_pro", "Potential hazard detected. Stop and contact a licensed technician before continuing.")`;
@@ -104,7 +99,7 @@ export function buildFallbackMarkup(safetyLevel: SafetyLevel): string {
       : "Start with a safe visual check and confirm the device is powered off before touching anything.";
   return `root = Board([safety, branch])
 safety = SafetyBanner(${JSON.stringify(level)}, ${JSON.stringify(message)})
-branch = DiagnosticBranch("What changed after the last step?", "Better", "Worse", "Compare how the device behaves now with how it behaved before the last step.")`;
+branch = DiagnosticBranch("The AI guide failed. Is it better or worse now?", "Better", "Worse", "Tap an answer to retry the AI guide, or type what changed in your own words.")`;
 }
 
 const ERROR_CODE_PATTERN = /\b([A-Z]{1,2}\d{1,2})\b/;
@@ -531,39 +526,41 @@ export async function runTurn(
     return canonicalizeBoardMarkup(stripVideoGuides(withReceipt));
   };
 
-  try {
-    const raw = await adapters.generateBoard({ messages });
-    const markup = normalizeMarkup(raw);
-    if (!isLikelyValidBoard(markup)) {
-      return {
-        markup: withExtras(buildFallbackMarkup(input.safetyLevel)),
-        fallbackUsed: true,
-        safetyBlocked: false,
-        scrapedUrl,
-        scrapedTitle,
-        scrapedExcerpt,
-        scrapeError,
-      };
+  let generationError: string | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const attemptMessages =
+      attempt === 0
+        ? messages
+        : [...messages, { role: "user" as const, content: BOARD_RETRY_MESSAGE }];
+    try {
+      const raw = await adapters.generateBoard({ messages: attemptMessages });
+      const markup = normalizeMarkup(raw);
+      if (isLikelyValidBoard(markup)) {
+        return {
+          markup: withExtras(markup),
+          fallbackUsed: false,
+          safetyBlocked: false,
+          scrapedUrl,
+          scrapedTitle,
+          scrapedExcerpt,
+          scrapeError,
+        };
+      }
+      generationError = "Model returned invalid board markup";
+    } catch (error) {
+      generationError =
+        error instanceof Error ? error.message : String(error);
     }
-    return {
-      markup: withExtras(markup),
-      fallbackUsed: false,
-      safetyBlocked: false,
-      scrapedUrl,
-      scrapedTitle,
-      scrapedExcerpt,
-      scrapeError,
-    };
-  } catch (error) {
-    return {
-      markup: withExtras(buildFallbackMarkup(input.safetyLevel)),
-      fallbackUsed: true,
-      safetyBlocked: false,
-      scrapedUrl,
-      scrapedTitle,
-      scrapedExcerpt,
-      scrapeError,
-      generationError: error instanceof Error ? error.message : String(error),
-    };
   }
+
+  return {
+    markup: withExtras(buildFallbackMarkup(input.safetyLevel)),
+    fallbackUsed: true,
+    safetyBlocked: false,
+    scrapedUrl,
+    scrapedTitle,
+    scrapedExcerpt,
+    scrapeError,
+    generationError,
+  };
 }

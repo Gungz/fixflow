@@ -42,6 +42,13 @@ export function normalizeBoardText(raw: string): string {
   return ensureRootBoard(lines.join("\n").trim());
 }
 
+export function isLikelyValidBoard(markup: string): boolean {
+  const text = normalizeBoardText(markup);
+  if (!/^root\s*=\s*Board\s*\(/.test(text)) return false;
+  if (!/\bSafetyBanner\s*\(/.test(text)) return false;
+  return true;
+}
+
 export function ensureRootBoard(raw: string): string {
   const markup = raw.trim();
   if (!markup || ROOT_PATTERN.test(markup)) return markup;

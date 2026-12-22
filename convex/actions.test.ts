@@ -201,7 +201,7 @@ describe("Phase 2 — Convex actions", () => {
     const reply = "The fan spins now, but the air is still warm.";
     const result = await t.action(api.actions.submitReply, {
       sessionId,
-      question: "What changed after the last step?",
+      question: "The AI guide failed. Is it better or worse now?",
       text: reply,
     });
 
@@ -250,5 +250,60 @@ describe("Phase 2 — Convex actions", () => {
         text: "x".repeat(601),
       }),
     ).rejects.toThrow("Reply is too long");
+  });
+
+  it("persists fallback diagnostics and clears them after a successful retry turn", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = convexTest({ schema, modules });
+    const { sessionId, slug } = await t.mutation(api.sessions.create, {
+      symptom: "Router light is red",
+      source: "web",
+    });
+
+    let valid = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes("tokenfactory.nebius.com")) {
+        throw new Error(`unexpected fetch: ${String(input)}`);
+      }
+      const body = JSON.parse(String(init?.body));
+      if (!valid) {
+        if (body.stream === false) {
+          return jsonResponse({
+            choices: [{ message: { content: "Unplug the router." } }],
+          });
+        }
+        return sseResponse(["Unplug the router."]);
+      }
+      return sseResponse([BOARD]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await t.action(api.actions.startDiagnosis, { sessionId });
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.markup).toContain(
+      "The AI guide failed. Is it better or worse now?",
+    );
+    expect(warn).toHaveBeenCalled();
+
+    const failed = await t.query(api.sessions.getBySlug, { slug });
+    expect(failed?.session.fallbackUsed).toBe(true);
+    expect(failed?.session.generationError).toBe(
+      "Model returned invalid board markup",
+    );
+    expect(failed?.events.at(-1)?.text).toBe(
+      "The AI guide failed. Is it better or worse now?",
+    );
+
+    valid = true;
+    await t.action(api.actions.submitReply, {
+      sessionId,
+      question: "The AI guide failed. Is it better or worse now?",
+      text: "The light is still red.",
+    });
+
+    const recovered = await t.query(api.sessions.getBySlug, { slug });
+    expect(recovered?.session.fallbackUsed).toBe(false);
+    expect(recovered?.session.generationError).toBeUndefined();
+    warn.mockRestore();
   });
 });

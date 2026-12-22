@@ -480,7 +480,7 @@ describe("Phase 7 — Monid tool gateway", () => {
       instruction:
         "From a safe distance, watch the outdoor unit for 30 seconds while the AC tries to run; look for leaves, snow, or debris around the fan and coils. Do not touch or open the unit.",
       previousAnswer: {
-        question: "What changed after the last step?",
+        question: "The AI guide failed. Is it better or worse now?",
         answer: "The fan spins now, but the air is still warm.",
       },
     });
@@ -491,7 +491,9 @@ describe("Phase 7 — Monid tool gateway", () => {
       "Is the outdoor unit's fan spinning with no visible blockage?",
     );
     expect(longQuery).toContain("From a safe distance, watch the outdoor");
-    expect(longQuery).not.toContain("What changed after the last step?");
+    expect(longQuery).not.toContain(
+      "The AI guide failed. Is it better or worse now?",
+    );
 
     const ranked = rankMonidVideos(
       [

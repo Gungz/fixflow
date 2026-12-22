@@ -62,7 +62,7 @@ safety = SafetyBanner("call_pro", "Potential gas hazard detected. Stop and conta
 
 const FALLBACK_BOARD = `root = Board([safety, branch])
 safety = SafetyBanner("safe", "Start with a safe visual check and confirm the device is powered off before touching anything.")
-branch = DiagnosticBranch("What changed after the last step?", "Better", "Worse", "Compare how the device behaves now with how it behaved before the last step.")`;
+branch = DiagnosticBranch("The AI guide failed. Is it better or worse now?", "Better", "Worse", "Tap an answer to retry the AI guide, or type what changed in your own words.")`;
 
 function parseScenario(value: string | null): Scenario {
   if (

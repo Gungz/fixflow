@@ -309,7 +309,14 @@ test("fallback question offers a free-text box that steers the board", async ({
   await page.goto(harnessUrl("fallback", "freeform"));
 
   await expect(
-    page.getByRole("heading", { name: "What changed after the last step?" }),
+    page.getByRole("heading", {
+      name: "The AI guide failed. Is it better or worse now?",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Tap an answer to retry the AI guide, or type what changed in your own words.",
+    ),
   ).toBeVisible();
   const textbox = page.getByLabel("Or Tell FixFlow What You See");
   await expect(textbox).toBeVisible();

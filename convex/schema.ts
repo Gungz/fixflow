@@ -28,6 +28,8 @@ export default defineSchema({
     ),
     videoQuestion: v.optional(v.string()),
     isGenerating: v.optional(v.boolean()),
+    fallbackUsed: v.optional(v.boolean()),
+    generationError: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_slug", ["slug"])

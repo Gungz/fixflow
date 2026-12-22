@@ -248,6 +248,13 @@ export const startDiagnosis = action({
           ? "Hazard detected — contact a licensed technician."
           : "Diagnosis updated.");
 
+      if (result.fallbackUsed) {
+        console.warn("FixFlow board fallback used", {
+          sessionId: args.sessionId,
+          generationError: result.generationError ?? "unknown",
+        });
+      }
+
       await ctx.runMutation(internal.sessions.completeTurn, {
         sessionId: args.sessionId,
         markup: result.markup,
@@ -258,6 +265,10 @@ export const startDiagnosis = action({
         manualExcerpt: result.scrapedExcerpt,
         videoStatus: hasBranch ? "pending" : "none",
         videoQuestion: hasBranch ? branch?.question : undefined,
+        fallbackUsed: result.fallbackUsed,
+        ...(result.generationError
+          ? { generationError: result.generationError }
+          : {}),
       });
 
       if (hasBranch && branch) {
@@ -362,6 +373,13 @@ async function runFollowUpTurn(
         ? "Hazard detected — contact a licensed technician."
         : "Diagnosis updated.");
 
+    if (result.fallbackUsed) {
+      console.warn("FixFlow board fallback used", {
+        sessionId: input.sessionId,
+        generationError: result.generationError ?? "unknown",
+      });
+    }
+
     await ctx.runMutation(internal.sessions.completeTurn, {
       sessionId: input.sessionId,
       markup: result.markup,
@@ -372,6 +390,10 @@ async function runFollowUpTurn(
       manualExcerpt: result.scrapedExcerpt,
       videoStatus: hasBranch ? "pending" : "none",
       videoQuestion: hasBranch ? branch?.question : undefined,
+      fallbackUsed: result.fallbackUsed,
+      ...(result.generationError
+        ? { generationError: result.generationError }
+        : {}),
     });
 
     if (hasBranch && branch) {

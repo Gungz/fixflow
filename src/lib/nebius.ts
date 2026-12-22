@@ -1,3 +1,5 @@
+import { isLikelyValidBoard } from "./board";
+
 export type ChatMessage = {
   role: "system" | "user" | "assistant";
   content: string;
@@ -50,11 +52,29 @@ export function createNebiusClient({
       messages,
       onToken,
     }: GenerateBoardInput): Promise<string> {
+      const fetchWithoutStreaming = async (): Promise<string> => {
+        const response = await post(messages, false);
+        const payload = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        return payload.choices?.[0]?.message?.content ?? "";
+      };
+
       const response = await post(messages, true);
 
       if (!response.body) {
         const text = await response.text();
-        const content = extractContentFromSse(text);
+        const content =
+          extractContentFromSse(text) || extractContentFromJson(text);
+        if (content && isLikelyValidBoard(content)) {
+          onToken?.(content);
+          return content;
+        }
+        const fallback = await fetchWithoutStreaming();
+        if (fallback.trim()) {
+          onToken?.(fallback);
+          return fallback;
+        }
         if (content) onToken?.(content);
         return content;
       }
@@ -97,6 +117,13 @@ export function createNebiusClient({
       buffer += decoder.decode();
       if (buffer.trim()) handleLine(buffer);
 
+      if (isLikelyValidBoard(accumulated)) return accumulated;
+
+      const fallback = await fetchWithoutStreaming();
+      if (fallback.trim()) {
+        onToken?.(fallback);
+        return fallback;
+      }
       return accumulated;
     },
 
@@ -132,4 +159,15 @@ function extractContentFromSse(text: string): string {
     }
   }
   return accumulated;
+}
+
+function extractContentFromJson(text: string): string {
+  try {
+    const parsed = JSON.parse(text) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    return parsed.choices?.[0]?.message?.content ?? "";
+  } catch {
+    return "";
+  }
 }

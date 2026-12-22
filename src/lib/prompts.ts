@@ -70,6 +70,9 @@ Rules:
 7. Ground recommendations in any provided manual context. The UI automatically displays the source of each step, so do not fabricate citations, page numbers, or quotes.
 8. Keep instructions concise, practical, and safe.`;
 
+export const BOARD_RETRY_MESSAGE =
+  "Your previous response was not valid OpenUI Lang. Respond ONLY with valid OpenUI Lang. Start with root = Board([...]) and include a SafetyBanner(...) statement. No prose or markdown fences.";
+
 export function buildManualContextMessage(input: {
   url: string;
   title?: string;

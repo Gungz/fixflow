@@ -273,13 +273,30 @@ describe("Phase 2 — Nebius adapter", () => {
       /NEBIUS_API_KEY/,
     );
 
-    const fetchImpl = vi.fn(async () => new Response("data: [DONE]\n\n"));
+    const validBoard = `root = Board([safety])
+safety = SafetyBanner("safe", "Check power.")`;
+    let call = 0;
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      call += 1;
+      const body = JSON.parse(String(init?.body));
+      if (body.stream === false) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: validBoard } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("data: [DONE]\n\n");
+    });
     const defaultModel = createNebiusClient({
       apiKey: "test-key",
       model: "",
       fetchImpl,
     });
-    await defaultModel.generateBoard({ messages: [] });
+    const markup = await defaultModel.generateBoard({ messages: [] });
+    expect(markup).toBe(validBoard);
+    expect(call).toBe(2);
 
     const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     const requestBody = JSON.parse(String(init.body));
@@ -287,6 +304,42 @@ describe("Phase 2 — Nebius adapter", () => {
       model: "zai-org/GLM-5.3-Flash",
       stream: true,
     });
+  });
+
+  it("falls back to a non-streaming request when the stream is invalid", async () => {
+    const validBoard = `root = Board([safety])
+safety = SafetyBanner("safe", "Check power.")`;
+    const fetchImpl = fakeFetch(async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.stream === false) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: validBoard } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        `data: ${JSON.stringify({
+          choices: [{ delta: { content: "Unplug the router." } }],
+        })}\n\ndata: [DONE]\n\n`,
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    const client = createNebiusClient({
+      apiKey: "test-key",
+      model: "test-model",
+      fetchImpl,
+    });
+
+    const markup = await client.generateBoard({ messages: [] });
+
+    expect(markup).toBe(validBoard);
+    expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(2);
+    const secondBody = JSON.parse(
+      String((vi.mocked(fetchImpl).mock.calls[1] as unknown as [string, RequestInit])[1].body),
+    );
+    expect(secondBody).toMatchObject({ stream: false });
   });
 
   it("requests a non-streaming JSON verification plan", async () => {

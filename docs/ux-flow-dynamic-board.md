@@ -32,7 +32,7 @@ Code causes:
 3. After a branch answer, the next board gets a **new step video** based on the answer path — not the old video.
 4. If no relevant video is verified, show **no stale/unrelated video**.
 5. Keep the flow safe, accessible, and compatible with stored OpenUI markup.
-6. Let the user steer with free text whenever a yes/no question does not fit — especially the generic fallback question `What changed after the last step?` — on both the web board and iMessage.
+6. Let the user steer with free text whenever a yes/no question does not fit — especially the fallback question `The AI guide failed. Is it better or worse now?` — on both the web board and iMessage.
 
 ## 3. Target flow
 
@@ -154,6 +154,13 @@ The question card’s “Watch how to check this ↓” link bridges the gap to 
 - The receipt is persisted as a `luxor` event and patched into the board atomically; stale step results are ignored.
 - Any failure (no transcript, no match, invalid quote, Luxor error) silently skips the receipt and leaves the board and videos usable.
 - Provenance uses the latest `luxor` event so the receipt footer matches the current receipt.
+
+### Board generation resilience and fallback diagnostics
+
+- `runTurn()` tries the board model up to 2 times: if the first call throws or returns markup that fails `isLikelyValidBoard()` (missing `root = Board(...)` or `SafetyBanner(...)`), it retries once with a corrective message.
+- `createNebiusClient().generateBoard()` falls back to a non-streaming request when the streamed response is empty or fails board validation.
+- If both attempts fail, FixFlow renders `buildFallbackMarkup()` with explicit copy: `The AI guide failed. Is it better or worse now?` / `Tap an answer to retry the AI guide, or type what changed in your own words.`
+- `completeTurn` persists `fallbackUsed` and `generationError` on the session and logs a warning; a later successful turn clears them.
 
 ## 5. Dynamic step video behavior
 
@@ -319,7 +326,7 @@ Run against a deterministic local test stack (mocked Convex actions/LLM/Monid) f
 8. **Branch failure recovery**
    - Force branch action failure; assert inline `role="alert"`, buttons re-enabled, previous question/video intact.
 9. **Free-text steering on the generic fallback**
-   - Render the fallback `DiagnosticBranch("What changed after the last step?", "Better", "Worse", ...)`.
+   - Render the fallback `DiagnosticBranch("The AI guide failed. Is it better or worse now?", "Better", "Worse", "Tap an answer to retry the AI guide, or type what changed in your own words.")`.
    - Assert the **Or Tell FixFlow What You See** textbox is visible with helper description.
    - Type a reply, submit, assert busy state disables buttons/textarea/Send and shows “Preparing next step…”, then assert the next question appears and receives focus.
 10. **Free-text validation and failure recovery**
@@ -334,6 +341,10 @@ Run against a deterministic local test stack (mocked Convex actions/LLM/Monid) f
    - Render a board with a `VerifyReceipt` and verified video; assert the receipt shows `Verified by FixFlow`, the matched label/value, and sandbox id above the video.
    - Unit tests cover exact quote validation, fabricated quote rejection, no-match plans, and script validation.
    - Convex integration test mocks the LLM comparison and Luxor worker; assert the receipt/event are saved after video resolution and stale step calls are ignored.
+14. **Board-generation fallback resilience**
+   - Unit tests cover retrying once after invalid markup or a request error, the corrective retry message, and the explicit fallback copy.
+   - Adapter test covers the non-streaming fallback when the stream is empty or invalid.
+   - Convex integration test asserts `fallbackUsed` and `generationError` are persisted, logged, and cleared after a later successful turn.
 
 ## 9. Decisions to confirm before building
 

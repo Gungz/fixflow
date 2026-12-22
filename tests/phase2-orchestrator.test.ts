@@ -12,7 +12,7 @@ import {
   runTurn,
   shouldAutoSearchRepairSource,
 } from "@/lib/orchestrator";
-import { FIXFLOW_SYSTEM_PROMPT } from "@/lib/prompts";
+import { BOARD_RETRY_MESSAGE, FIXFLOW_SYSTEM_PROMPT } from "@/lib/prompts";
 
 const VALID_BOARD = `root = Board([safety, branch])
 safety = SafetyBanner("safe", "Check the breaker.")
@@ -348,6 +348,9 @@ Stay safe.`;
   });
 
   it("falls back to a safe board when the model returns non-OpenUI text", async () => {
+    const generateBoard = vi.fn(
+      async () => "Unplug the router and wait five minutes.",
+    );
     const result = await runTurn(
       {
         symptom: "Router red light",
@@ -356,16 +359,72 @@ Stay safe.`;
       },
       {
         scrapeUrl: vi.fn(),
-        generateBoard: vi.fn(
-          async () => "Unplug the router and wait five minutes.",
-        ),
+        generateBoard,
       },
     );
 
     expect(result.fallbackUsed).toBe(true);
+    expect(result.generationError).toBe("Model returned invalid board markup");
+    expect(generateBoard).toHaveBeenCalledTimes(2);
     expect(result.markup).toContain("root = Board(");
     expect(result.markup).toContain("SafetyBanner");
     expect(result.markup).toContain("DiagnosticBranch");
+    expect(result.markup).toContain("The AI guide failed. Is it better or worse now?");
+    expect(result.markup).toContain(
+      "Tap an answer to retry the AI guide, or type what changed in your own words.",
+    );
+  });
+
+  it("retries once after invalid markup and succeeds", async () => {
+    const generateBoard = vi
+      .fn()
+      .mockResolvedValueOnce("Unplug the router and wait five minutes.")
+      .mockResolvedValueOnce(VALID_BOARD);
+
+    const result = await runTurn(
+      {
+        symptom: "Router red light",
+        safetyLevel: "safe",
+        history: [{ role: "user", text: "Router red light" }],
+      },
+      { scrapeUrl: vi.fn(), generateBoard },
+    );
+
+    expect(result).toMatchObject({
+      markup: VALID_BOARD,
+      fallbackUsed: false,
+    });
+    expect(generateBoard).toHaveBeenCalledTimes(2);
+    const secondCall = generateBoard.mock.calls[1] as unknown as [
+      { messages: Array<{ role: string; content: string }> },
+    ];
+    expect(secondCall[0].messages.at(-1)).toEqual({
+      role: "user",
+      content: BOARD_RETRY_MESSAGE,
+    });
+  });
+
+  it("retries once after a model request error and succeeds", async () => {
+    const generateBoard = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Nebius request failed (503)"))
+      .mockResolvedValueOnce(VALID_BOARD);
+
+    const result = await runTurn(
+      {
+        symptom: "Router red light",
+        safetyLevel: "safe",
+        history: [{ role: "user", text: "Router red light" }],
+      },
+      { scrapeUrl: vi.fn(), generateBoard },
+    );
+
+    expect(result).toMatchObject({
+      markup: VALID_BOARD,
+      fallbackUsed: false,
+    });
+    expect(result.generationError).toBeUndefined();
+    expect(generateBoard).toHaveBeenCalledTimes(2);
   });
 
   it("normalizes board component order and drops duplicate component types", () => {
@@ -405,6 +464,9 @@ extraBranch = DiagnosticBranch("Duplicate?", "Yes", "No")`;
   });
 
   it("falls back when the model request throws", async () => {
+    const generateBoard = vi.fn(async () => {
+      throw new Error("Nebius request failed (503)");
+    });
     const result = await runTurn(
       {
         symptom: "Router red light",
@@ -413,14 +475,13 @@ extraBranch = DiagnosticBranch("Duplicate?", "Yes", "No")`;
       },
       {
         scrapeUrl: vi.fn(),
-        generateBoard: vi.fn(async () => {
-          throw new Error("Nebius request failed (503)");
-        }),
+        generateBoard,
       },
     );
 
     expect(result.fallbackUsed).toBe(true);
     expect(result.generationError).toContain("503");
     expect(result.markup).toContain("root = Board(");
+    expect(generateBoard).toHaveBeenCalledTimes(2);
   });
 });

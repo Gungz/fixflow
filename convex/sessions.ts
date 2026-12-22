@@ -183,6 +183,8 @@ export const completeTurn = internalMutation({
       v.union(v.literal("pending"), v.literal("ready"), v.literal("none")),
     ),
     videoQuestion: v.optional(v.string()),
+    fallbackUsed: v.optional(v.boolean()),
+    generationError: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const session = await ctx.db.get(args.sessionId);
@@ -196,6 +198,8 @@ export const completeTurn = internalMutation({
       openuiMarkup: args.markup,
       currentStepIndex,
       isGenerating: false,
+      fallbackUsed: args.fallbackUsed ?? false,
+      generationError: args.fallbackUsed ? args.generationError : undefined,
       ...(args.videoStatus ? { videoStatus: args.videoStatus } : {}),
       ...(args.videoQuestion ? { videoQuestion: args.videoQuestion } : {}),
       ...(args.manualUrl ? { manualUrl: args.manualUrl } : {}),

@@ -141,6 +141,76 @@ describe("Step video enrichment", () => {
     expect(afterStale?.session.openuiMarkup).toContain("outletVid1");
   });
 
+  it("keeps safety and question components when patching a type-name root with a video", async () => {
+    const t = convexTest({ schema, modules });
+    const { sessionId, slug } = await t.mutation(api.sessions.create, {
+      symptom: "My lamp flickers when I switch it on",
+      source: "web",
+    });
+    const question = "Does the lamp flicker on another outlet?";
+    const typeRootBoard = `root = Board([SafetyBanner, DiagnosticBranch])
+safety = SafetyBanner("caution", "Keep the lamp unplugged while moving it.")
+branch = DiagnosticBranch(${JSON.stringify(question)}, "Yes, still flickers", "No, steady", "Plug a working lamp into another outlet and watch for 30 seconds.")`;
+
+    await t.mutation(internal.sessions.completeTurn, {
+      sessionId,
+      markup: typeRootBoard,
+      agentText: question,
+      advanceStep: false,
+      videoStatus: "pending",
+      videoQuestion: question,
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url !== "https://api.monid.ai/v1/run") {
+        throw new Error(`unexpected fetch: ${url}`);
+      }
+      const body = JSON.parse(String(init?.body)) as { endpoint: string };
+      if (body.endpoint === "/free/youtube/search") {
+        return jsonResponse({
+          status: "COMPLETED",
+          providerResponse: { httpStatus: 200 },
+          output: {
+            videos: [
+              {
+                id: "outletVid1",
+                url: "https://www.youtube.com/watch?v=outletVid1",
+                title: "How to check if an outlet is causing flickering lights",
+                channel: { name: "Lamp Tips" },
+                durationSeconds: 300,
+              },
+            ],
+          },
+        });
+      }
+      return jsonResponse({
+        status: "COMPLETED",
+        providerResponse: { httpStatus: 200 },
+        output: {
+          text: "Plug a working lamp into another outlet and check if it flickers. This outlet test shows whether the lamp is the problem.",
+        },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await t.action(internal.actions.resolveStepVideo, {
+      sessionId,
+      question,
+      instruction:
+        "Plug a working lamp into another outlet and watch for 30 seconds.",
+    });
+
+    const resolved = await t.query(api.sessions.getBySlug, { slug });
+    expect(resolved?.session.videoStatus).toBe("ready");
+    expect(resolved?.session.openuiMarkup.split("\n")[0]).toBe(
+      "root = Board([safety, branch, stepVideoGuide])",
+    );
+    expect(resolved?.session.openuiMarkup).toContain("SafetyBanner(");
+    expect(resolved?.session.openuiMarkup).toContain("DiagnosticBranch(");
+    expect(resolved?.session.openuiMarkup).toContain("outletVid1");
+  });
+
   it("stores two verified videos and numbers them on the board", async () => {
     const t = convexTest({ schema, modules });
     const { sessionId, slug } = await t.mutation(api.sessions.create, {

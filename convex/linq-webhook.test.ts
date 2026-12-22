@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { Webhook } from "standardwebhooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
 
 const modules = import.meta.glob(["./**/*.*s", "!./**/*.test.*"]);
@@ -362,6 +362,73 @@ describe("Phase 4 — Linq webhook endpoint (T10, T11)", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ok: true, suppressed: true });
+  });
+
+  it("marks a Linq session solved and records numbered feedback replies", async () => {
+    const t = convexTest({ schema, modules });
+    const created = await t.mutation(api.sessions.create, {
+      symptom: "Daikin AC blinking E4",
+      source: "linq",
+      linqThreadId: "chat_abc",
+    });
+    await t.mutation(internal.sessions.completeTurn, {
+      sessionId: created.sessionId,
+      markup: BOARD,
+      agentText: "Did the light turn on?",
+      advanceStep: false,
+      videoStatus: "pending",
+      videoQuestion: "Did the light turn on?",
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("api.linqapp.com")) {
+        return jsonResponse(
+          { chat_id: "chat_abc", message: { id: "msg_out_solved" } },
+          202,
+        );
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const solvedResponse = await t.fetch(
+      "/webhooks/linq",
+      signedRequest(inboundPayload("evt_solved", "SOLVED")),
+    );
+    expect(solvedResponse.status).toBe(200);
+    expect(await solvedResponse.json()).toMatchObject({
+      ok: true,
+      slug: created.slug,
+    });
+
+    let view = await t.query(api.sessions.getByThread, {
+      linqThreadId: "chat_abc",
+    });
+    expect(view?.session.status).toBe("resolved");
+    expect(view?.session.videoStatus).toBe("none");
+    expect(view?.events.at(-1)?.text).toBe("Marked issue as solved");
+    const solvedText = JSON.parse(
+      String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    ).message.parts[0].value as string;
+    expect(solvedText).toMatch(/issue solved/i);
+    expect(solvedText).toContain("1 How to Check, 2 Video, 3 Verification");
+
+    const feedbackResponse = await t.fetch(
+      "/webhooks/linq",
+      signedRequest(inboundPayload("evt_feedback", "1")),
+    );
+    expect(feedbackResponse.status).toBe(200);
+    view = await t.query(api.sessions.getByThread, {
+      linqThreadId: "chat_abc",
+    });
+    expect(view?.session.feedbackHelpful).toEqual(["How to Check"]);
+    expect(view?.session.feedbackSubmittedAt).toBeTypeOf("number");
+    const feedbackText = JSON.parse(
+      String((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body),
+    ).message.parts[0].value as string;
+    expect(feedbackText).toMatch(/thanks — feedback saved/i);
+    expect(feedbackText).toContain(`${APP_URL}/s/${created.slug}`);
   });
 
   it("ignores outbound echoes and non-message events", async () => {

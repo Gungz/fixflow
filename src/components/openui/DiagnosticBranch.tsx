@@ -17,6 +17,7 @@ export function DiagnosticBranchView({
   instruction = "",
   onBranch,
   onReply,
+  onSolved,
 }: {
   question: string;
   yesLabel?: string;
@@ -24,14 +25,17 @@ export function DiagnosticBranchView({
   instruction?: string;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
   onReply?: (reply: FreeformReply) => void | Promise<void>;
+  onSolved?: () => void | Promise<void>;
 }) {
   const actions = useBoardActions();
   const branch = onBranch ?? actions?.onBranch;
   const reply = onReply ?? actions?.onReply;
+  const solved = onSolved ?? actions?.onSolved;
   const [submitting, setSubmitting] = useState(false);
+  const [solving, setSolving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
-  const busy = submitting || Boolean(actions?.isGenerating);
+  const busy = submitting || solving || Boolean(actions?.isGenerating);
   const headingId = useId();
   const guideId = useId();
   const helperId = useId();
@@ -75,6 +79,19 @@ export function DiagnosticBranchView({
       setError("Couldn't update the board. Try again.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleSolved() {
+    if (busy || !solved) return;
+    setError(null);
+    setSolving(true);
+    try {
+      await solved();
+    } catch {
+      setError("Couldn't mark this as solved. Try again.");
+    } finally {
+      setSolving(false);
     }
   }
 
@@ -160,13 +177,29 @@ export function DiagnosticBranchView({
       {busy ? (
         <p className="ff-branch-working" role="status" aria-live="polite">
           <span className="ff-spinner" aria-hidden="true" />
-          Preparing next step…
+          {solving ? "Marking as solved…" : "Preparing next step…"}
         </p>
       ) : null}
       {error ? (
         <p className="ff-error ff-branch-error" role="alert">
           {error}
         </p>
+      ) : null}
+      {solved ? (
+        <div className="ff-branch-solved-row">
+          <span>Issue solved?</span>
+          <button
+            type="button"
+            className="ff-branch-solved-button"
+            style={{ minHeight: 48 }}
+            disabled={busy}
+            onClick={() => {
+              void handleSolved();
+            }}
+          >
+            Yes, mark as solved
+          </button>
+        </div>
       ) : null}
       <SourceFooter role="step" provenance={actions?.provenance} />
     </section>

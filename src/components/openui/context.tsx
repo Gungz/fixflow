@@ -20,6 +20,7 @@ export type BoardActions = {
   onToggleTool?: (tool: string) => void;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
   onReply?: (reply: FreeformReply) => void | Promise<void>;
+  onSolved?: () => void | Promise<void>;
   provenance?: BoardProvenance;
   isGenerating?: boolean;
   videoStatus?: VideoStatus;

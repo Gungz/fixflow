@@ -429,6 +429,14 @@ function stepQuestionText(context: StepVideoContext): string {
     .join(" ");
 }
 
+function tokenizeQuestion(context: StepVideoContext): string[] {
+  return Array.from(new Set(tokenizeText(context.question)));
+}
+
+function tokenizeInstruction(context: StepVideoContext): string[] {
+  return Array.from(new Set(tokenizeText(context.instruction ?? "")));
+}
+
 function tokenizeStepQuestion(context: StepVideoContext): string[] {
   return Array.from(new Set(tokenizeText(stepQuestionText(context))));
 }
@@ -483,9 +491,9 @@ export function buildMonidVideoQuery(
     MAX_MONID_QUERY_LENGTH - MONID_QUERY_SUFFIX.length - 1;
   const slots = context.question
     ? [
-        { text: context.symptom, maxLength: 48 },
-        { text: context.question, maxLength: 64 },
-        { text: context.instruction ?? "", maxLength: 60 },
+        { text: context.symptom, maxLength: 40 },
+        { text: context.instruction ?? "", maxLength: 96 },
+        { text: context.question, maxLength: 48 },
         { text: context.previousAnswer?.answer ?? "", maxLength: 48 },
         { text: context.previousAnswer?.question ?? "", maxLength: 48 },
       ]
@@ -522,7 +530,8 @@ export function rankMonidVideos(
   const errorCode =
     context.symptom.match(ERROR_CODE_PATTERN)?.[1]?.toLowerCase() ?? null;
   const symptomTokens = tokenizeSymptom(context.symptom);
-  const questionTokens = tokenizeStepQuestion(context);
+  const questionTokens = tokenizeQuestion(context);
+  const instructionTokens = tokenizeInstruction(context);
   const excluded = new Set(
     (context.excludeUrls ?? []).map(
       (url) => parseVideoUrl(url)?.canonicalUrl ?? url,
@@ -549,6 +558,9 @@ export function rankMonidVideos(
       } else {
         score -= 4;
       }
+    }
+    for (const token of instructionTokens) {
+      if (tokenMatches(token, haystack)) score += 5;
     }
     for (const token of questionTokens) {
       if (tokenMatches(token, haystack)) score += 3;
@@ -583,16 +595,25 @@ export function isTranscriptRelevant(
   }
 
   const symptomTokens = tokenizeSymptom(context.symptom);
-  const questionTokens = tokenizeStepQuestion(context);
+  const instructionTokens = tokenizeInstruction(context);
+  const stepTokens = tokenizeStepQuestion(context);
 
-  if (questionTokens.length > 0) {
-    const required = Math.min(2, questionTokens.length);
-    const questionMatches = questionTokens.filter((token) =>
+  if (instructionTokens.length > 0) {
+    const requiredInstruction = Math.min(2, instructionTokens.length);
+    const instructionMatches = instructionTokens.filter((token) =>
       tokenMatches(token, text),
     ).length;
-    if (questionMatches < required) return false;
+    if (instructionMatches < requiredInstruction) return false;
+  }
 
-    const specificTokens = questionTokens.filter(
+  if (stepTokens.length > 0) {
+    const required = Math.min(2, stepTokens.length);
+    const stepMatches = stepTokens.filter((token) =>
+      tokenMatches(token, text),
+    ).length;
+    if (stepMatches < required) return false;
+
+    const specificTokens = stepTokens.filter(
       (token) =>
         !symptomTokens.some((symptomToken) =>
           tokensOverlap(token, symptomToken),

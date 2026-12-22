@@ -169,15 +169,17 @@ The question card’s “Watch how to check this ↓” link bridges the gap to 
 1. Generate the board markup with the current question + instruction.
 2. Extract the current branch question and instruction from the generated markup.
 3. Build a step-aware query from, in priority order:
-   - original symptom
-   - current question
-   - **How to Check instruction** (given a guaranteed slot so it is not dropped by the 200-char Monid limit)
-   - previous answer / free-text steering
-   - previous question
+   - original symptom (up to 40 chars)
+   - **How to Check instruction** (up to 96 chars, placed before the question)
+   - current question (up to 48 chars)
+   - previous answer / free-text steering (only if budget remains)
+   - previous question (only if budget remains)
    - The query ends with the intent suffix `how to check`.
 4. Search YouTube through Monid (up to 8 candidates), rank candidates, read up to 4 transcripts, and keep up to 2 verified videos.
+   - Ranking weights **How to Check** token matches highest (+5), then question (+3), symptom (+2), and error-code matches (+12 / −4 on miss).
 5. Require transcript relevance per candidate:
    - error code in symptom must appear in transcript
+   - at least 2 meaningful **How to Check** tokens must appear when the instruction has 2+ tokens
    - meaningful question/instruction tokens must match the transcript (at least 2, or 1 if only one meaningful token)
    - symptom tokens also contribute
 6. Inject each verified `VideoGuide` with note:
@@ -279,6 +281,14 @@ findVideoGuides?: (context: StepVideoContext) => Promise<StepVideoMatch[]>;
 - The next board advances the step, resets `videoStatus` to `pending` when a branch exists, and schedules a fresh `resolveStepVideo` lookup. The current branch question is passed as `previousQuestion` so the new video can use the steering text as the answer path.
 - iMessage/Linq parity: in an existing Linq thread, an exact YES/NO (or matching branch label) still calls `submitBranch`; any other non-opt-out text calls `submitReply` and replies with the updated board link.
 - No schema or OpenUI markup changes: `DiagnosticBranch` markup stays `DiagnosticBranch(question, yesLabel, noLabel, instruction)`; the text box is rendered by the component whenever `onReply` is available.
+
+### Solved state and feedback
+
+- Every `DiagnosticBranch` card renders an `Issue solved?` footer row with a 48px `Yes, mark as solved` button when `onSolved` is available.
+- `api.sessions.markSolved` sets `status: "resolved"`, records `solvedAt`, cancels a pending step video, and appends a `user` event. Pending `completeTurn`, `completeStepVideo`, and `completeStepVerification` mutations ignore resolved sessions so background video/Luxor work cannot replace the solved state.
+- The web board swaps to a deterministic `SolvedCard`: focused `Issue solved` heading, copy “You marked this as fixed. FixFlow stopped asking questions.”, optional `What helped most?` chips (`How to Check`, `Video`, `Verification`, `Other`), optional feedback textarea, `Send feedback` / `Skip`, `Start a new diagnosis`, and `Not fixed after all? Continue diagnosis`.
+- `api.sessions.submitFeedback` validates chip values and the 600-char feedback limit, persists `feedbackHelpful` / `feedbackText` / `feedbackSubmittedAt`, and shows “Thanks — feedback saved.” `skipFeedback` records `feedbackSkippedAt`. `reopenSession` restores the previous board and status.
+- iMessage/Linq parity: replying `SOLVED` marks the thread solved and replies with the completion copy plus “Reply 1 How to Check, 2 Video, 3 Verification, or type a note.” Replies in a solved thread record numbered chips or free-text feedback and reply “Thanks — feedback saved.”
 
 ### Session (only if two-phase enrichment is chosen)
 

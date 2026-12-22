@@ -15,6 +15,12 @@ const COMPONENT_STATEMENT_PATTERN =
   /^([A-Za-z_]\w*)\s*=\s*(SafetyBanner|DiagnosticBranch|ToolsChecklist|StepTimer|VerifyReceipt|VideoGuide)\s*\(([^\n]*)\)\s*;?\s*$/;
 const ROOT_PATTERN = /^root\s*=\s*Board\s*\(\[([\s\S]*?)\]\)\s*;?\s*$/m;
 
+type BoardStatement = {
+  name: string;
+  type: BoardComponentType;
+  statement: string;
+};
+
 function orderIndex(type: BoardComponentType): number {
   return BOARD_COMPONENT_ORDER.indexOf(type);
 }
@@ -39,7 +45,7 @@ export function normalizeBoardText(raw: string): string {
         /^root\s*=\s*Board\s*\(/.test(line) ||
         COMPONENT_STATEMENT_PATTERN.test(line),
     );
-  return ensureRootBoard(lines.join("\n").trim());
+  return canonicalizeBoardMarkup(ensureRootBoard(lines.join("\n").trim()));
 }
 
 export function isLikelyValidBoard(markup: string): boolean {
@@ -76,11 +82,35 @@ export function ensureRootBoard(raw: string): string {
   ].join("\n");
 }
 
+function resolveRootChild(
+  child: string,
+  statements: Map<string, BoardStatement>,
+  allStatements: BoardStatement[],
+): BoardStatement | undefined {
+  const exact = statements.get(child);
+  if (exact) return exact;
+
+  const lower = child.toLowerCase();
+  const byName = allStatements.find(
+    (statement) => statement.name.toLowerCase() === lower,
+  );
+  if (byName) return byName;
+
+  return allStatements.find(
+    (statement) => statement.type.toLowerCase() === lower,
+  );
+}
+
 /**
  * Keep the board layout predictable regardless of model output order:
  * safety -> current question -> tools -> timed step -> verification -> video.
  * Duplicate component types are dropped (the first one in the root wins),
  * except VideoGuide, which allows up to two verified step videos.
+ *
+ * Root children are resolved by variable name first, then case-insensitive
+ * name, then component type (e.g. `SafetyBanner` -> `safety = SafetyBanner(...)`).
+ * If any root reference is still unresolved, rebuild from all valid statements
+ * so appending videos can never drop the rest of the board.
  */
 export function canonicalizeBoardMarkup(raw: string): string {
   const markup = raw.trim();
@@ -88,10 +118,7 @@ export function canonicalizeBoardMarkup(raw: string): string {
   if (!rootMatch) return markup;
 
   const lines = markup.split(/\r?\n/);
-  const statements = new Map<
-    string,
-    { name: string; type: BoardComponentType; statement: string }
-  >();
+  const statements = new Map<string, BoardStatement>();
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -104,31 +131,49 @@ export function canonicalizeBoardMarkup(raw: string): string {
     });
   }
 
+  const allStatements = Array.from(statements.values());
   const childNames = rootMatch[1]
     .split(",")
     .map((child) => child.trim())
     .filter(Boolean);
 
+  const seenNames = new Set<string>();
   const seenTypes = new Set<BoardComponentType>();
-  const chosen: Array<{
-    name: string;
-    type: BoardComponentType;
-    statement: string;
-  }> = [];
+  const chosen: BoardStatement[] = [];
 
-  for (const name of childNames) {
-    const statement = statements.get(name);
-    if (!statement) continue;
+  const add = (statement: BoardStatement) => {
+    if (seenNames.has(statement.name)) return;
     if (statement.type === "VideoGuide") {
       const videoCount = chosen.filter(
         (component) => component.type === "VideoGuide",
       ).length;
-      if (videoCount >= 2) continue;
+      if (videoCount >= 2) return;
     } else if (seenTypes.has(statement.type)) {
-      continue;
+      return;
     }
+    seenNames.add(statement.name);
     seenTypes.add(statement.type);
     chosen.push(statement);
+  };
+
+  let hadUnresolvedChild = false;
+  for (const name of childNames) {
+    const statement = resolveRootChild(name, statements, allStatements);
+    if (!statement) {
+      hadUnresolvedChild = true;
+      continue;
+    }
+    add(statement);
+  }
+
+  if (hadUnresolvedChild || chosen.length === 0) {
+    chosen.length = 0;
+    seenNames.clear();
+    seenTypes.clear();
+    const ordered = [...allStatements].sort(
+      (a, b) => orderIndex(a.type) - orderIndex(b.type),
+    );
+    for (const statement of ordered) add(statement);
   }
 
   if (chosen.length === 0) return markup;
@@ -196,10 +241,16 @@ export function stripVideoGuides(markup: string): string {
 
   const rootMatch = result.match(ROOT_PATTERN);
   if (rootMatch) {
+    const removedLower = new Set(removed.map((name) => name.toLowerCase()));
     const children = rootMatch[1]
       .split(",")
       .map((child) => child.trim())
-      .filter((child) => child.length > 0 && !removed.includes(child))
+      .filter(
+        (child) =>
+          child.length > 0 &&
+          child.toLowerCase() !== "videoguide" &&
+          !removedLower.has(child.toLowerCase()),
+      )
       .join(", ");
     result = result.replace(rootMatch[0], `root = Board([${children}])`);
   }

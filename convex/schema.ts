@@ -30,6 +30,11 @@ export default defineSchema({
     isGenerating: v.optional(v.boolean()),
     fallbackUsed: v.optional(v.boolean()),
     generationError: v.optional(v.string()),
+    solvedAt: v.optional(v.number()),
+    feedbackHelpful: v.optional(v.array(v.string())),
+    feedbackText: v.optional(v.string()),
+    feedbackSubmittedAt: v.optional(v.number()),
+    feedbackSkippedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_slug", ["slug"])

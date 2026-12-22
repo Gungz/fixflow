@@ -9,6 +9,7 @@ import type {
   FreeformReply,
 } from "@/components/openui/context";
 import { RepairBoard } from "@/components/openui/RepairBoard";
+import { SolvedCard } from "@/components/openui/SolvedCard";
 import { extractVideoGuide } from "@/lib/board";
 import { buildBoardProvenance } from "@/lib/sources";
 import { api } from "../../../../convex/_generated/api";
@@ -33,6 +34,10 @@ function SessionInner() {
   const toggleTool = useMutation(api.sessions.toggleTool);
   const submitBranch = useAction(api.actions.submitBranch);
   const submitReply = useAction(api.actions.submitReply);
+  const markSolved = useMutation(api.sessions.markSolved);
+  const submitFeedback = useMutation(api.sessions.submitFeedback);
+  const skipFeedback = useMutation(api.sessions.skipFeedback);
+  const reopenSession = useMutation(api.sessions.reopenSession);
 
   if (view === undefined) {
     return (
@@ -102,25 +107,52 @@ function SessionInner() {
         </p>
       </header>
 
-      {session.isGenerating ? (
-        <p className="ff-status ff-status-working" role="status">
-          <span className="ff-spinner" aria-hidden="true" />
-          Updating repair board…
-        </p>
-      ) : null}
+      {session.status === "resolved" ? (
+        <SolvedCard
+          onSendFeedback={async (feedback) => {
+            await submitFeedback({
+              sessionId: session._id,
+              helpful: feedback.helpful,
+              ...(feedback.text ? { text: feedback.text } : {}),
+            });
+          }}
+          onSkip={async () => {
+            await skipFeedback({ sessionId: session._id });
+          }}
+          onReopen={async () => {
+            await reopenSession({ sessionId: session._id });
+          }}
+          feedbackSubmittedAt={session.feedbackSubmittedAt ?? null}
+          feedbackSkippedAt={session.feedbackSkippedAt ?? null}
+          initialHelpful={session.feedbackHelpful ?? []}
+          initialText={session.feedbackText ?? ""}
+        />
+      ) : (
+        <>
+          {session.isGenerating ? (
+            <p className="ff-status ff-status-working" role="status">
+              <span className="ff-spinner" aria-hidden="true" />
+              Updating repair board…
+            </p>
+          ) : null}
 
-      <RepairBoard
-        markup={session.openuiMarkup}
-        checkedTools={session.toolsChecked}
-        provenance={provenance}
-        isGenerating={session.isGenerating}
-        videoStatus={videoStatus}
-        onToggleTool={(tool) => {
-          void handleToggleTool(tool);
-        }}
-        onBranch={(selection) => handleBranch(selection)}
-        onReply={(reply) => handleReply(reply)}
-      />
+          <RepairBoard
+            markup={session.openuiMarkup}
+            checkedTools={session.toolsChecked}
+            provenance={provenance}
+            isGenerating={session.isGenerating}
+            videoStatus={videoStatus}
+            onToggleTool={(tool) => {
+              void handleToggleTool(tool);
+            }}
+            onBranch={(selection) => handleBranch(selection)}
+            onReply={(reply) => handleReply(reply)}
+            onSolved={async () => {
+              await markSolved({ sessionId: session._id });
+            }}
+          />
+        </>
+      )}
 
       <section className="ff-events" aria-label="Session history">
         <h2>History</h2>

@@ -19,6 +19,7 @@ export type RepairBoardProps = {
   onToggleTool?: (tool: string) => void;
   onBranch?: (selection: BranchSelection) => void | Promise<void>;
   onReply?: (reply: FreeformReply) => void | Promise<void>;
+  onSolved?: () => void | Promise<void>;
   provenance?: BoardProvenance;
   isStreaming?: boolean;
   isGenerating?: boolean;
@@ -73,6 +74,7 @@ export function RepairBoard({
   onToggleTool,
   onBranch,
   onReply,
+  onSolved,
   provenance,
   isStreaming = false,
   isGenerating = false,
@@ -144,6 +146,7 @@ export function RepairBoard({
         onToggleTool,
         onBranch: onBranch ? handleBranch : undefined,
         onReply: onReply ? handleReply : undefined,
+        onSolved,
         provenance,
         isGenerating,
         videoStatus,

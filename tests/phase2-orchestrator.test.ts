@@ -65,6 +65,47 @@ Stay safe.`;
     expect(normalizeMarkup(withProse)).toBe(VALID_BOARD);
   });
 
+  it("resolves root references that use component type names or mismatched casing", () => {
+    const typeRoot = `root = Board([SafetyBanner, DiagnosticBranch, ToolsChecklist])
+safety = SafetyBanner("safe", "Unplug it.")
+branch = DiagnosticBranch("Does it move?", "Yes", "No")
+tools = ToolsChecklist(["Hex key"])`;
+
+    const canonical = canonicalizeBoardMarkup(typeRoot);
+    expect(canonical.split("\n")[0]).toBe(
+      "root = Board([safety, branch, tools])",
+    );
+    expect(canonical).toContain("SafetyBanner(");
+    expect(canonical).toContain("DiagnosticBranch(");
+    expect(canonical).toContain("ToolsChecklist(");
+    expect(normalizeMarkup(typeRoot).split("\n")[0]).toBe(
+      "root = Board([safety, branch, tools])",
+    );
+    expect(isLikelyValidBoard(typeRoot)).toBe(true);
+
+    const caseMismatch = `root = Board([safetyBanner, diagnosticBranch])
+safety = SafetyBanner("safe", "Unplug it.")
+branch = DiagnosticBranch("Does it move?", "Yes", "No")`;
+    expect(canonicalizeBoardMarkup(caseMismatch).split("\n")[0]).toBe(
+      "root = Board([safety, branch])",
+    );
+  });
+
+  it("rebuilds the root from all valid statements when root references are unknown", () => {
+    const typoRoot = `root = Board([saftey, brnch])
+safety = SafetyBanner("safe", "Unplug it.")
+branch = DiagnosticBranch("Does it move?", "Yes", "No")
+tools = ToolsChecklist(["Hex key"])`;
+
+    const canonical = canonicalizeBoardMarkup(typoRoot);
+    expect(canonical.split("\n")[0]).toBe(
+      "root = Board([safety, branch, tools])",
+    );
+    expect(canonical).toContain("SafetyBanner(");
+    expect(canonical).toContain("DiagnosticBranch(");
+    expect(canonical).toContain("ToolsChecklist(");
+  });
+
   it("runs a normal turn with the system prompt and conversation history (T3)", async () => {
     const scrapeUrl = vi.fn();
     const generateBoard = vi.fn(async () => VALID_BOARD);

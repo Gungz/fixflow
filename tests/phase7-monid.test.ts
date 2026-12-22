@@ -459,11 +459,14 @@ describe("Phase 7 — Monid tool gateway", () => {
         "Plug a working lamp into another outlet and watch for 30 seconds.",
     };
 
-    expect(buildMonidVideoQuery(context)).toContain(context.question);
-    expect(buildMonidVideoQuery(context)).toContain(
-      "Plug a working lamp into another outlet",
+    const query = buildMonidVideoQuery(context);
+    expect(query).toContain("My lamp flickers when I switch");
+    expect(query).toContain("Plug a working lamp into another outlet");
+    expect(query).toContain("Does the lamp flicker when plugged into");
+    expect(query.indexOf("Plug a working lamp")).toBeLessThan(
+      query.indexOf("Does the lamp flicker"),
     );
-    expect(buildMonidVideoQuery(context)).toMatch(/how to check$/);
+    expect(query).toMatch(/how to check$/);
     expect(
       buildMonidVideoQuery({
         ...context,
@@ -487,10 +490,11 @@ describe("Phase 7 — Monid tool gateway", () => {
     expect(longQuery.length).toBeLessThanOrEqual(200);
     expect(longQuery).toMatch(/how to check$/);
     expect(longQuery).toContain("Daikon AC Blinking E4");
-    expect(longQuery).toContain(
-      "Is the outdoor unit's fan spinning with no visible blockage?",
-    );
     expect(longQuery).toContain("From a safe distance, watch the outdoor");
+    expect(longQuery).toContain("Is the outdoor unit's fan spinning");
+    expect(longQuery.indexOf("From a safe distance")).toBeLessThan(
+      longQuery.indexOf("Is the outdoor unit"),
+    );
     expect(longQuery).not.toContain(
       "The AI guide failed. Is it better or worse now?",
     );
@@ -532,6 +536,47 @@ describe("Phase 7 — Monid tool gateway", () => {
     expect(
       isTranscriptRelevant("This video explains how to bake bread.", context),
     ).toBe(false);
+  });
+
+  it("weights How to Check above question and symptom matches when ranking and verifying", () => {
+    const context = {
+      symptom: "Garbage disposal hums",
+      question: "Does the flywheel move freely?",
+      instruction:
+        "Insert a hex key into the bottom hole and rock the flywheel.",
+    };
+    const ranked = rankMonidVideos(
+      [
+        {
+          id: "questionOnly1",
+          title: "Garbage disposal hums: does the flywheel move freely?",
+          durationSeconds: 300,
+        },
+        {
+          id: "instruction1",
+          title: "Insert a hex key into the bottom hole and rock the flywheel",
+          durationSeconds: 300,
+        },
+      ],
+      context,
+    );
+    expect(ranked.map((video) => video.id)).toEqual([
+      "instruction1",
+      "questionOnly1",
+    ]);
+
+    expect(
+      isTranscriptRelevant(
+        "Your garbage disposal hums. Check whether the flywheel moves freely.",
+        context,
+      ),
+    ).toBe(false);
+    expect(
+      isTranscriptRelevant(
+        "Turn off the disposal, insert a hex key into the bottom hole, and rock the flywheel.",
+        context,
+      ),
+    ).toBe(true);
   });
 
   it("resolves a step video from question context, excludes the previous video, and labels the note", async () => {
@@ -601,9 +646,16 @@ describe("Phase 7 — Monid tool gateway", () => {
         (vi.mocked(fetchImpl).mock.calls[0] as [string, RequestInit])[1].body,
       ),
     );
-    expect(searchBody.input.body.query).toContain(context.question);
+    expect(searchBody.input.body.query).toContain(
+      "After firmly reseating the bulb",
+    );
     expect(searchBody.input.body.query).toContain("bulb");
     expect(searchBody.input.body.query).toContain("how to check");
+    expect(
+      searchBody.input.body.query.indexOf("Switch off the lamp"),
+    ).toBeLessThan(
+      searchBody.input.body.query.indexOf("After firmly reseating the bulb"),
+    );
     const transcriptBody = JSON.parse(
       String(
         (vi.mocked(fetchImpl).mock.calls[1] as [string, RequestInit])[1].body,
@@ -697,6 +749,35 @@ video = VideoGuide("Old outlet video", "https://www.youtube.com/watch?v=oldVideo
     expect(withTwoVideos).toContain("Video 2 for This Question");
     expect(withTwoVideos).toContain("ff-step-video-2");
     expect(withTwoVideos).not.toContain("oldVideo123");
+  });
+
+  it("keeps non-video components when videos are added to a type-name root", () => {
+    const markup = `root = Board([SafetyBanner, DiagnosticBranch, ToolsChecklist])
+safety = SafetyBanner("caution", "Switch off the lamp first.")
+branch = DiagnosticBranch("Does the lamp flicker?", "Yes", "No", "Watch it for 30 seconds.")
+tools = ToolsChecklist(["Bulb"])`;
+
+    const result = applyStepVideo(markup, [
+      {
+        title: "Bulb walkthrough",
+        url: "https://www.youtube.com/watch?v=newVideo456",
+        note: "First note",
+      },
+      {
+        title: "Outlet tester walkthrough",
+        url: "https://www.youtube.com/watch?v=secondVideo789",
+        note: "Second note",
+      },
+    ]);
+
+    expect(result.split("\n")[0]).toBe(
+      "root = Board([safety, branch, tools, stepVideoGuide, stepVideoGuide2])",
+    );
+    expect(result).toContain("SafetyBanner(");
+    expect(result).toContain("DiagnosticBranch(");
+    expect(result).toContain("ToolsChecklist(");
+    expect(result).toContain("newVideo456");
+    expect(result).toContain("secondVideo789");
   });
 
   it("strips model-provided videos during runTurn on every turn", async () => {

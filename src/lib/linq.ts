@@ -109,6 +109,55 @@ export function isOptOutMessage(text: string): boolean {
   );
 }
 
+export function isSolvedMessage(text: string): boolean {
+  return /^(solved|fixed|issue solved|it'?s (fixed|solved)|that fixed it)$/i.test(
+    text.trim(),
+  );
+}
+
+const LINQ_FEEDBACK_OPTIONS: Record<string, string> = {
+  "1": "How to Check",
+  "2": "Video",
+  "3": "Verification",
+};
+
+export function parseLinqFeedbackReply(text: string): {
+  helpful: string[];
+  text?: string;
+} {
+  const trimmed = text.trim();
+  const tokens = trimmed
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+  if (tokens.length > 0 && tokens.every((token) => token in LINQ_FEEDBACK_OPTIONS)) {
+    return {
+      helpful: Array.from(
+        new Set(tokens.map((token) => LINQ_FEEDBACK_OPTIONS[token])),
+      ),
+    };
+  }
+  return { helpful: [], ...(trimmed ? { text: trimmed } : {}) };
+}
+
+export function buildLinqSolvedReplyText(input: {
+  slug: string;
+  appUrl: string;
+}): string {
+  const baseUrl = input.appUrl.replace(/\/+$/, "");
+  const link = `${baseUrl}/s/${input.slug}`;
+  return `FixFlow: Issue solved — no more questions. What helped most? Reply 1 How to Check, 2 Video, 3 Verification, or type a note. Live board: ${link}`;
+}
+
+export function buildLinqFeedbackThanksText(input: {
+  slug: string;
+  appUrl: string;
+}): string {
+  const baseUrl = input.appUrl.replace(/\/+$/, "");
+  const link = `${baseUrl}/s/${input.slug}`;
+  return `FixFlow: Thanks — feedback saved. Live board: ${link}`;
+}
+
 export function buildLinqReplyText(input: {
   slug: string;
   markup: string;

@@ -1,10 +1,14 @@
 import { Webhook } from "standardwebhooks";
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildLinqFeedbackThanksText,
   buildLinqReplyText,
+  buildLinqSolvedReplyText,
   createLinqClient,
   isLinqOptOutError,
   isOptOutMessage,
+  isSolvedMessage,
+  parseLinqFeedbackReply,
   parseLinqWebhook,
   verifyLinqWebhook,
 } from "@/lib/linq";
@@ -124,6 +128,38 @@ branch = DiagnosticBranch("Did the light turn on?", "Yes", "No")`;
     expect(isOptOutMessage("STOP")).toBe(true);
     expect(isOptOutMessage("please stop messaging me")).toBe(true);
     expect(isOptOutMessage("YES")).toBe(false);
+  });
+
+  it("builds solved and feedback replies and parses numbered feedback", () => {
+    expect(isSolvedMessage("SOLVED")).toBe(true);
+    expect(isSolvedMessage("it's fixed")).toBe(true);
+    expect(isSolvedMessage("NO")).toBe(false);
+
+    const solved = buildLinqSolvedReplyText({
+      slug: "lamp-flicker-ab12",
+      appUrl: "https://fixflow.example/",
+    });
+    expect(solved).toMatch(/issue solved/i);
+    expect(solved).toContain("1 How to Check, 2 Video, 3 Verification");
+    expect(solved).toContain("https://fixflow.example/s/lamp-flicker-ab12");
+
+    const thanks = buildLinqFeedbackThanksText({
+      slug: "lamp-flicker-ab12",
+      appUrl: "https://fixflow.example",
+    });
+    expect(thanks).toMatch(/thanks — feedback saved/i);
+    expect(thanks).toContain("https://fixflow.example/s/lamp-flicker-ab12");
+
+    expect(parseLinqFeedbackReply("1")).toEqual({
+      helpful: ["How to Check"],
+    });
+    expect(parseLinqFeedbackReply("2, 3")).toEqual({
+      helpful: ["Video", "Verification"],
+    });
+    expect(parseLinqFeedbackReply("The video made it clear")).toEqual({
+      helpful: [],
+      text: "The video made it clear",
+    });
   });
 
   it("sends an outbound message through the Linq messages endpoint", async () => {

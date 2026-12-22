@@ -198,6 +198,76 @@ branch = DiagnosticBranch("Does the lamp flicker on another outlet?", "Yes, stil
     });
   });
 
+  it("offers a mark-as-solved action in the card footer", async () => {
+    const user = userEvent.setup();
+    const onSolved = vi.fn(async () => {});
+
+    render(
+      <RepairBoard
+        markup={GUIDED_BOARD}
+        checkedTools={[]}
+        videoStatus="ready"
+        onBranch={vi.fn()}
+        onSolved={onSolved}
+      />,
+    );
+
+    expect(screen.getByText("Issue solved?")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Yes, mark as solved" }),
+    );
+    expect(onSolved).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an inline alert and keeps the board when marking solved fails", async () => {
+    const user = userEvent.setup();
+    const onSolved = vi.fn(async () => {
+      throw new Error("network down");
+    });
+
+    render(
+      <RepairBoard
+        markup={GUIDED_BOARD}
+        checkedTools={[]}
+        videoStatus="ready"
+        onBranch={vi.fn()}
+        onSolved={onSolved}
+      />,
+    );
+
+    const solvedButton = screen.getByRole("button", {
+      name: "Yes, mark as solved",
+    });
+    await user.click(solvedButton);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /couldn't mark this as solved\. try again\./i,
+    );
+    expect(solvedButton).not.toBeDisabled();
+    expect(
+      screen.getByRole("heading", {
+        name: "Does the lamp flicker on another outlet?",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("disables mark-as-solved while the board is generating", () => {
+    render(
+      <RepairBoard
+        markup={GUIDED_BOARD}
+        checkedTools={[]}
+        videoStatus="ready"
+        isGenerating
+        onBranch={vi.fn()}
+        onSolved={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Yes, mark as solved" }),
+    ).toBeDisabled();
+  });
+
   it("requires a non-empty free-text reply", async () => {
     const user = userEvent.setup();
     const onReply = vi.fn();

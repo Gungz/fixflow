@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/app/globals.css";
 import { RepairBoard } from "../src/components/openui/RepairBoard";
+import { SolvedCard } from "../src/components/openui/SolvedCard";
 import type { VideoStatus } from "../src/components/openui/context";
 import { canonicalizeBoardMarkup } from "../src/lib/board";
 import { applyStepVideo, ensureReceipt } from "../src/lib/orchestrator";
@@ -20,6 +21,9 @@ type HarnessState = {
   step: 0 | 1;
   videoStatus: VideoStatus;
   toolsChecked: string[];
+  solved: boolean;
+  feedbackSubmitted: boolean;
+  feedbackSkipped: boolean;
 };
 
 const OUTLET_VIDEO: VideoGuideRef = {
@@ -108,6 +112,9 @@ function loadState(storageKey: string, scenario: Scenario): HarnessState {
     step: 0,
     videoStatus: scenario === "hazard" ? "none" : "pending",
     toolsChecked: [],
+    solved: false,
+    feedbackSubmitted: false,
+    feedbackSkipped: false,
   };
   try {
     const raw = window.localStorage.getItem(storageKey);
@@ -123,7 +130,14 @@ function loadState(storageKey: string, scenario: Scenario): HarnessState {
     const toolsChecked = Array.isArray(parsed.toolsChecked)
       ? parsed.toolsChecked.filter((item): item is string => typeof item === "string")
       : [];
-    return { step, videoStatus, toolsChecked };
+    return {
+      step,
+      videoStatus,
+      toolsChecked,
+      solved: parsed.solved === true,
+      feedbackSubmitted: parsed.feedbackSubmitted === true,
+      feedbackSkipped: parsed.feedbackSkipped === true,
+    };
   } catch {
     return fallback;
   }
@@ -192,6 +206,14 @@ function Harness() {
     }
   }
 
+  async function markSolved() {
+    setState((previous) => ({
+      ...previous,
+      solved: true,
+      videoStatus: previous.videoStatus === "pending" ? "none" : previous.videoStatus,
+    }));
+  }
+
   function handleToggleTool(tool: string) {
     setState((previous) => ({
       ...previous,
@@ -237,22 +259,51 @@ function Harness() {
         </p>
       </header>
 
-      {isGenerating ? (
-        <p className="ff-status ff-status-working" role="status">
-          <span className="ff-spinner" aria-hidden="true" />
-          Updating repair board…
-        </p>
-      ) : null}
+      {state.solved ? (
+        <SolvedCard
+          onSendFeedback={async () => {
+            setState((previous) => ({
+              ...previous,
+              feedbackSubmitted: true,
+              feedbackSkipped: false,
+            }));
+          }}
+          onSkip={async () => {
+            setState((previous) => ({
+              ...previous,
+              feedbackSkipped: true,
+            }));
+          }}
+          onReopen={async () => {
+            setState((previous) => ({
+              ...previous,
+              solved: false,
+            }));
+          }}
+          feedbackSubmittedAt={state.feedbackSubmitted ? 1 : null}
+          feedbackSkippedAt={state.feedbackSkipped ? 1 : null}
+        />
+      ) : (
+        <>
+          {isGenerating ? (
+            <p className="ff-status ff-status-working" role="status">
+              <span className="ff-spinner" aria-hidden="true" />
+              Updating repair board…
+            </p>
+          ) : null}
 
-      <RepairBoard
-        markup={markup}
-        checkedTools={state.toolsChecked}
-        isGenerating={isGenerating}
-        videoStatus={scenario === "hazard" ? "none" : state.videoStatus}
-        onToggleTool={handleToggleTool}
-        onBranch={scenario === "hazard" ? undefined : advanceBoard}
-        onReply={scenario === "hazard" ? undefined : advanceBoard}
-      />
+          <RepairBoard
+            markup={markup}
+            checkedTools={state.toolsChecked}
+            isGenerating={isGenerating}
+            videoStatus={scenario === "hazard" ? "none" : state.videoStatus}
+            onToggleTool={handleToggleTool}
+            onBranch={scenario === "hazard" ? undefined : advanceBoard}
+            onReply={scenario === "hazard" ? undefined : advanceBoard}
+            onSolved={scenario === "hazard" ? undefined : markSolved}
+          />
+        </>
+      )}
     </main>
   );
 }

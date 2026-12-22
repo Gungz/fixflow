@@ -29,7 +29,7 @@ test("question guidance is visible and linked to the answer buttons", async ({
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "How to Check" }),
+    page.getByRole("heading", { name: "How to Check", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByText(/plug a working lamp into the same outlet/i),
@@ -128,7 +128,7 @@ test("no stale or generic video remains when the next step has no verified video
   ).toBeVisible({ timeout: 5_000 });
 
   await expect(
-    page.getByRole("heading", { name: "How to Check" }),
+    page.getByRole("heading", { name: "How to Check", exact: true }),
   ).toBeVisible();
   await expect(page.locator("iframe.ff-video-player")).toHaveCount(0);
   await expect(page.getByText("Video for This Question")).toHaveCount(0);
@@ -344,6 +344,71 @@ test("fallback question offers a free-text box that steers the board", async ({
   });
   await expect(nextHeading).toBeVisible({ timeout: 5_000 });
   await expect(nextHeading).toBeFocused();
+});
+
+test("marking the issue solved shows feedback, persists it, and can reopen diagnosis", async ({
+  page,
+}) => {
+  await page.goto(harnessUrl("lamp", "solved-feedback"));
+
+  await page.getByRole("button", { name: "Yes, mark as solved" }).click();
+
+  const heading = page.getByRole("heading", { name: "Issue solved" });
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
+  await expect(
+    page.getByText(
+      "You marked this as fixed. FixFlow stopped asking questions.",
+    ),
+  ).toBeVisible();
+  await expect(page.locator("section.ff-branch")).toHaveCount(0);
+
+  const howToCheck = page.getByRole("button", { name: "How to Check" });
+  await expect(howToCheck).toHaveAttribute("aria-pressed", "false");
+  await howToCheck.click();
+  await expect(howToCheck).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByLabel("Anything confusing or missing?")
+    .fill("The steps were clear.");
+  await page.getByRole("button", { name: "Send feedback" }).click();
+
+  await expect(
+    page.getByText("Thanks — feedback saved."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send feedback" }),
+  ).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Issue solved" })).toBeVisible();
+  await expect(
+    page.getByText("Thanks — feedback saved."),
+  ).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Not fixed after all? Continue diagnosis" })
+    .click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Does the lamp flicker when plugged into a different outlet?",
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Yes, mark as solved" })).toBeVisible();
+});
+
+test("skipping solved feedback leaves the solved state without sending feedback", async ({
+  page,
+}) => {
+  await page.goto(harnessUrl("lamp", "solved-skip"));
+
+  await page.getByRole("button", { name: "Yes, mark as solved" }).click();
+  await expect(page.getByRole("heading", { name: "Issue solved" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByText("No feedback sent.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Send feedback" }),
+  ).toHaveCount(0);
 });
 
 test("free-text failure keeps the typed text and re-enables the form", async ({

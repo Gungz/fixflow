@@ -311,6 +311,9 @@ async function runFollowUpTurn(
   if (!view) {
     throw new Error("Session not found");
   }
+  if (view.session.status === "resolved") {
+    throw new Error("Session is already marked as solved");
+  }
 
   const channel = view.session.source === "linq" ? "linq" : "web";
 
@@ -487,6 +490,7 @@ export const resolveStepVideo = internalAction({
     if (!view) return null;
     const { session } = view;
     if (
+      session.status === "resolved" ||
       session.videoStatus !== "pending" ||
       session.videoQuestion !== args.question
     ) {
@@ -598,6 +602,7 @@ export const resolveStepVerification = internalAction({
     if (!view) return null;
     const { session } = view;
     if (
+      session.status === "resolved" ||
       session.currentStepIndex !== args.expectedStepIndex ||
       session.videoStatus !== "ready" ||
       session.videoQuestion !== args.question ||

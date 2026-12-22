@@ -2,10 +2,14 @@ import { httpRouter } from "convex/server";
 import { api, internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import {
+  buildLinqFeedbackThanksText,
   buildLinqReplyText,
+  buildLinqSolvedReplyText,
   createLinqClient,
   isLinqOptOutError,
   isOptOutMessage,
+  isSolvedMessage,
+  parseLinqFeedbackReply,
   parseLinqWebhook,
   verifyLinqWebhook,
 } from "../src/lib/linq";
@@ -72,9 +76,11 @@ http.route({
       linqThreadId: event.chatId,
     });
 
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
     let sessionId;
     let slug: string;
     let markup: string;
+    let replyText: string | null = null;
 
     if (!existing) {
       const created = await ctx.runMutation(api.sessions.create, {
@@ -92,41 +98,64 @@ http.route({
       sessionId = existing.session._id;
       slug = existing.session.slug;
       markup = existing.session.openuiMarkup;
-      const branch = extractBranch(markup);
-      const normalized = event.text.trim().toLowerCase();
-      const yesLabel = branch?.yesLabel.toLowerCase() ?? "";
-      const noLabel = branch?.noLabel.toLowerCase() ?? "";
-      const isYes =
-        branch !== null &&
-        (normalized === yesLabel ||
-          normalized === "yes" ||
-          normalized === "y");
-      const isNo =
-        branch !== null &&
-        (normalized === noLabel ||
-          normalized === "no" ||
-          normalized === "n");
 
-      if (branch && (isYes || isNo)) {
-        const answer = isYes ? branch.yesLabel : branch.noLabel;
-        const result = await ctx.runAction(api.actions.submitBranch, {
-          sessionId,
-          question: branch.question,
-          answer,
-        });
-        markup = result.markup;
+      if (existing.session.status === "resolved") {
+        if (isSolvedMessage(event.text)) {
+          replyText = buildLinqSolvedReplyText({ slug, appUrl });
+        } else {
+          const feedback = parseLinqFeedbackReply(event.text);
+          try {
+            await ctx.runMutation(api.sessions.submitFeedback, {
+              sessionId,
+              helpful: feedback.helpful,
+              ...(feedback.text ? { text: feedback.text } : {}),
+            });
+            replyText = buildLinqFeedbackThanksText({ slug, appUrl });
+          } catch {
+            replyText =
+              "FixFlow: Couldn't save that feedback. Reply 1 How to Check, 2 Video, 3 Verification, or a shorter note.";
+          }
+        }
+      } else if (isSolvedMessage(event.text)) {
+        await ctx.runMutation(api.sessions.markSolved, { sessionId });
+        replyText = buildLinqSolvedReplyText({ slug, appUrl });
       } else {
-        const result = await ctx.runAction(api.actions.submitReply, {
-          sessionId,
-          question: branch?.question,
-          text: event.text,
-        });
-        markup = result.markup;
+        const branch = extractBranch(markup);
+        const normalized = event.text.trim().toLowerCase();
+        const yesLabel = branch?.yesLabel.toLowerCase() ?? "";
+        const noLabel = branch?.noLabel.toLowerCase() ?? "";
+        const isYes =
+          branch !== null &&
+          (normalized === yesLabel ||
+            normalized === "yes" ||
+            normalized === "y");
+        const isNo =
+          branch !== null &&
+          (normalized === noLabel ||
+            normalized === "no" ||
+            normalized === "n");
+
+        if (branch && (isYes || isNo)) {
+          const answer = isYes ? branch.yesLabel : branch.noLabel;
+          const result = await ctx.runAction(api.actions.submitBranch, {
+            sessionId,
+            question: branch.question,
+            answer,
+          });
+          markup = result.markup;
+        } else {
+          const result = await ctx.runAction(api.actions.submitReply, {
+            sessionId,
+            question: branch?.question,
+            text: event.text,
+          });
+          markup = result.markup;
+        }
       }
     }
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-    const replyText = buildLinqReplyText({ slug, markup, appUrl });
+    const finalReplyText =
+      replyText ?? buildLinqReplyText({ slug, markup, appUrl });
     const linqApiKey = process.env.LINQ_API_V3_API_KEY ?? "";
 
     if (linqApiKey) {
@@ -134,7 +163,7 @@ http.route({
         const linq = createLinqClient({ apiKey: linqApiKey });
         await linq.sendMessage({
           to: event.senderHandle,
-          text: replyText,
+          text: finalReplyText,
           idempotencyKey: `reply-${eventId}`,
         });
       } catch (error) {

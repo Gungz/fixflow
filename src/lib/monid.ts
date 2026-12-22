@@ -2,7 +2,7 @@ import type { ScrapeResult, SearchResult } from "./firecrawl";
 import {
   parseVideoUrl,
   type StepVideoContext,
-  type VideoGuideRef,
+  type StepVideoMatch,
 } from "./videos";
 
 export const MONID_RUN_ENDPOINT = "https://api.monid.ai/v1/run";
@@ -88,7 +88,7 @@ export type MonidVideoFinderOptions = MonidClientOptions & {
 
 export type MonidVideoFinder = (
   context: StepVideoContext | string,
-) => Promise<VideoGuideRef[]>;
+) => Promise<StepVideoMatch[]>;
 
 const DEFAULT_MAX_CHARS = 8000;
 const DEFAULT_VIDEO_LIMIT = 8;
@@ -642,7 +642,7 @@ export function createMonidVideoFinder({
       0,
       maxTranscriptAttempts,
     );
-    const results: VideoGuideRef[] = [];
+    const results: StepVideoMatch[] = [];
     const seen = new Set<string>();
 
     for (const video of candidates) {
@@ -663,6 +663,7 @@ export function createMonidVideoFinder({
           title: title.slice(0, 120),
           url,
           note,
+          transcript,
         });
       } catch {
         // Try the next ranked candidate if a transcript is missing or fails.

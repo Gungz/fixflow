@@ -1,6 +1,6 @@
 # FixFlow UX Flow — Question Guidance + Dynamic Step Video
 
-**Status:** Implemented. Deterministic Playwright coverage lives in `e2e/guided-board.spec.ts` (`npm run test:e2e`); opt-in live smoke is `npm run test:e2e:live`. Free-text steering (web + iMessage/Linq) is implemented in `DiagnosticBranch`, `submitReply`, and the Linq webhook.
+**Status:** Implemented. Deterministic Playwright coverage lives in `e2e/guided-board.spec.ts` (`npm run test:e2e`); opt-in live smoke is `npm run test:e2e:live`. Free-text steering (web + iMessage/Linq) is implemented in `DiagnosticBranch`, `submitReply`, and the Linq webhook. Transcript-backed Luxor verification is implemented in `resolveStepVideo` / `resolveStepVerification`.
 **Skills applied:** `openui` (component-library + openui-lang contracts), `web-design-guidelines` (accessibility, focus, async states, content handling, copy).
 
 ## 1. Problem
@@ -142,6 +142,19 @@ Keep the existing order for compatibility with stored boards:
 
 The question card’s “Watch how to check this ↓” link bridges the gap to the video card without moving components. If user testing shows the video is missed, a later phase can move `VideoGuide` directly under `DiagnosticBranch`.
 
+### Transcript-backed verification receipt (`VerifyReceipt`)
+
+- Existing deterministic calculation/manual verification and the AI verification planner still run before board generation.
+- After a step video resolves, `resolveStepVerification` runs in the background only when the step has a verified video transcript, a non-empty **How to Check** instruction, no existing `VerifyReceipt`, a non-`call_pro` safety level, and Luxor configured.
+- The LLM compares **How to Check** against each verified video transcript in ranked order and returns JSON only:
+  - `{ matches: true, label, summary, evidence: ["exact transcript quote", ...] }`
+  - `{ matches: false }`
+- Every evidence quote is validated against the transcript after whitespace/case normalization. Fabricated or paraphrased quotes are rejected.
+- FixFlow deterministically builds the Python assertion script from the validated quotes and transcript window, then runs it through the same Luxor sandbox (or worker fallback). The receipt label/value shows the matched quote/summary plus the video URL and the real sandbox id.
+- The receipt is persisted as a `luxor` event and patched into the board atomically; stale step results are ignored.
+- Any failure (no transcript, no match, invalid quote, Luxor error) silently skips the receipt and leaves the board and videos usable.
+- Provenance uses the latest `luxor` event so the receipt footer matches the current receipt.
+
 ## 5. Dynamic step video behavior
 
 ### Resolution per turn
@@ -240,7 +253,9 @@ type StepVideoContext = {
   history: HistoryEvent[];
 };
 
-findVideoGuides?: (context: StepVideoContext) => Promise<VideoGuideRef[]>;
+type StepVideoMatch = VideoGuideRef & { transcript: string };
+
+findVideoGuides?: (context: StepVideoContext) => Promise<StepVideoMatch[]>;
 ```
 
 - `extractBranch()` also returns `instruction`.
@@ -248,6 +263,8 @@ findVideoGuides?: (context: StepVideoContext) => Promise<VideoGuideRef[]>;
 - `submitBranch` / `submitReply` pass the previous branch question/answer path and exclude all previous video URLs; they no longer pass `existingVideo`.
 - `stripUnverifiedVideos` continues to prevent model-invented video URLs.
 - `applyStepVideo` accepts a single video or an array and writes `stepVideoGuide` / `stepVideoGuide2`.
+- `resolveStepVideo` keeps the transcript on each `StepVideoMatch`, saves the videos, then schedules `resolveStepVerification` with the verified transcripts.
+- `planTranscriptVerificationRequest` validates the LLM's exact quotes against the transcript and builds the deterministic Luxor script; `completeStepVerification` patches the board and appends the `luxor` event only if the step is still current.
 
 ### Free-text steering (`submitReply`)
 
@@ -313,6 +330,10 @@ Run against a deterministic local test stack (mocked Convex actions/LLM/Monid) f
 12. **Two verified videos**
    - Render a board with two verified videos; assert both cards, numbered kickers, two iframes, and distinct anchors (`#ff-step-video`, `#ff-step-video-2`).
    - Finder returns at most 2 transcript-verified videos and excludes all previous-step URLs.
+13. **Transcript-match Luxor receipt**
+   - Render a board with a `VerifyReceipt` and verified video; assert the receipt shows `Verified by FixFlow`, the matched label/value, and sandbox id above the video.
+   - Unit tests cover exact quote validation, fabricated quote rejection, no-match plans, and script validation.
+   - Convex integration test mocks the LLM comparison and Luxor worker; assert the receipt/event are saved after video resolution and stale step calls are ignored.
 
 ## 9. Decisions to confirm before building
 

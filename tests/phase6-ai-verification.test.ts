@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  parseTranscriptVerificationPlan,
   parseVerificationPlan,
+  planTranscriptVerificationRequest,
   planVerificationRequest,
   shouldAskAiForVerification,
 } from "@/lib/verification";
@@ -121,5 +123,132 @@ describe("Phase 6 — generic AI-constructed verification requests", () => {
     );
 
     expect(request).toBeNull();
+  });
+});
+
+describe("Transcript-backed how-to-check verification", () => {
+  const transcript =
+    "Turn off the lamp, then plug a working lamp into another outlet and check if it flickers. If it stays steady, the lamp is fine.";
+
+  it("builds a validated Luxor script from an LLM comparison and exact transcript quotes", async () => {
+    const generatePlan = vi.fn(
+      async () =>
+        JSON.stringify({
+          matches: true,
+          label: "Outlet check shown in video",
+          summary:
+            "Video shows moving the lamp to another outlet and checking for flicker.",
+          evidence: [
+            "plug a working lamp into another outlet and check if it flickers",
+          ],
+        }),
+    );
+
+    const request = await planTranscriptVerificationRequest(
+      {
+        symptom: "My lamp flickers when I switch it on",
+        question: "Does the lamp flicker on another outlet?",
+        instruction:
+          "Plug a working lamp into another outlet and watch for 30 seconds.",
+        video: {
+          title: "How to check an outlet for flickering lights",
+          url: "https://www.youtube.com/watch?v=outletVid1",
+          transcript,
+        },
+      },
+      { generatePlan },
+    );
+
+    expect(request?.basis).toBe("transcript");
+    expect(request?.label).toBe("Outlet check shown in video");
+    expect(request?.code).toContain("print(");
+    expect(request?.code).toContain("assert norm(quote) in haystack");
+    expect(request?.code).toContain("outletVid1");
+    expect(request?.code.length).toBeLessThanOrEqual(4000);
+
+    const [messages] = generatePlan.mock.calls[0] as unknown as [
+      Array<{ role: string; content: string }>,
+    ];
+    expect(
+      messages.some((message) =>
+        message.content.includes(
+          "Plug a working lamp into another outlet and watch for 30 seconds.",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      messages.some((message) => message.content.includes(transcript)),
+    ).toBe(true);
+  });
+
+  it("rejects plans whose evidence quote is not in the transcript", async () => {
+    const request = await planTranscriptVerificationRequest(
+      {
+        symptom: "My lamp flickers",
+        question: "Does the lamp flicker on another outlet?",
+        instruction:
+          "Plug a working lamp into another outlet and watch for 30 seconds.",
+        video: {
+          title: "Outlet check",
+          url: "https://www.youtube.com/watch?v=outletVid1",
+          transcript,
+        },
+      },
+      {
+        generatePlan: vi.fn(async () =>
+          JSON.stringify({
+            matches: true,
+            label: "Outlet check",
+            summary: "Video shows the check.",
+            evidence: ["unscrew the outlet and test the live wires"],
+          }),
+        ),
+      },
+    );
+
+    expect(request).toBeNull();
+    expect(
+      parseTranscriptVerificationPlan(
+        JSON.stringify({
+          matches: true,
+          label: "Outlet check",
+          summary: "Video shows the check.",
+          evidence: ["plug a working lamp into another outlet"],
+        }),
+        transcript,
+      ),
+    ).toMatchObject({
+      label: "Outlet check",
+      evidence: ["plug a working lamp into another outlet"],
+    });
+  });
+
+  it("returns null when the LLM says the transcript does not match", async () => {
+    const request = await planTranscriptVerificationRequest(
+      {
+        symptom: "My lamp flickers",
+        question: "Does the lamp flicker on another outlet?",
+        instruction:
+          "Plug a working lamp into another outlet and watch for 30 seconds.",
+        video: {
+          title: "Bread baking",
+          url: "https://www.youtube.com/watch?v=breadVid12",
+          transcript,
+        },
+      },
+      {
+        generatePlan: vi.fn(async () =>
+          JSON.stringify({ matches: false }),
+        ),
+      },
+    );
+
+    expect(request).toBeNull();
+    expect(
+      parseTranscriptVerificationPlan(
+        JSON.stringify({ matches: false }),
+        transcript,
+      ),
+    ).toBeNull();
   });
 });

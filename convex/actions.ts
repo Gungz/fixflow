@@ -6,12 +6,15 @@ import {
   internalAction,
   type ActionCtx,
 } from "./_generated/server";
-import { extractVideoGuides } from "../src/lib/board";
+import { canonicalizeBoardMarkup, extractVideoGuides } from "../src/lib/board";
 import {
   createFirecrawlScraper,
   createFirecrawlSearcher,
 } from "../src/lib/firecrawl";
-import { createLuxorVerifier } from "../src/lib/luxor";
+import {
+  createLuxorVerifier,
+  type VerificationRequest,
+} from "../src/lib/luxor";
 import {
   createMonidClient,
   createMonidVideoFinder,
@@ -19,6 +22,7 @@ import {
 import { createNebiusClient } from "../src/lib/nebius";
 import {
   applyStepVideo,
+  ensureReceipt,
   extractBranch,
   runTurn,
   type HistoryEvent,
@@ -26,6 +30,7 @@ import {
   type VerificationContext,
 } from "../src/lib/orchestrator";
 import {
+  planTranscriptVerificationRequest,
   planVerificationRequest,
   type VerificationPlanGenerator,
 } from "../src/lib/verification";
@@ -33,6 +38,15 @@ import {
 function buildStepVideoFinder() {
   const monidKey = process.env.MONID_API_KEY ?? "";
   return monidKey ? createMonidVideoFinder({ apiKey: monidKey }) : undefined;
+}
+
+function buildVerificationPlanGenerator(): VerificationPlanGenerator {
+  const nebius = createNebiusClient({
+    apiKey: process.env.NEBIUS_API_KEY ?? "",
+    model: process.env.NEBIUS_MODEL ?? "",
+    baseURL: process.env.NEBIUS_BASE_URL || undefined,
+  });
+  return (messages) => nebius.generateVerificationPlan({ messages });
 }
 
 function buildAdapters() {
@@ -75,37 +89,27 @@ function buildAdapters() {
     searchSources,
     generateBoard: (input: Parameters<typeof nebius.generateBoard>[0]) =>
       nebius.generateBoard(input),
-    generateVerificationPlan: (messages: Parameters<typeof nebius.generateVerificationPlan>[0]["messages"]) =>
-      nebius.generateVerificationPlan({ messages }),
+    generateVerificationPlan: buildVerificationPlanGenerator(),
   };
 }
 
-async function maybeVerify(
-  ctx: ActionCtx,
-  sessionId: Id<"sessions">,
-  channel: "web" | "linq",
-  input: {
-    symptom: string;
-    history: HistoryEvent[];
-    manual?: ScrapedManual | null;
-    generatePlan: VerificationPlanGenerator;
-  },
-): Promise<VerificationContext | undefined> {
+function hasLuxorConfig(): boolean {
   const directLuxor = Boolean(
     (process.env.LUXOR_API_KEY ?? process.env.LUXORAI_API_KEY ?? "").trim(),
   );
-  const workerUrl = process.env.LUXOR_WORKER_URL ?? "";
-  if (!directLuxor && !workerUrl) return undefined;
+  const workerUrl = (process.env.LUXOR_WORKER_URL ?? "").trim();
+  return directLuxor || Boolean(workerUrl);
+}
 
-  const request = await planVerificationRequest(
-    {
-      symptom: input.symptom,
-      history: input.history,
-      manual: input.manual,
-    },
-    { generatePlan: input.generatePlan },
+async function runLuxorRequest(
+  ctx: ActionCtx,
+  request: VerificationRequest,
+): Promise<VerificationContext | null> {
+  const directLuxor = Boolean(
+    (process.env.LUXOR_API_KEY ?? process.env.LUXORAI_API_KEY ?? "").trim(),
   );
-  if (!request) return undefined;
+  const workerUrl = (process.env.LUXOR_WORKER_URL ?? "").trim();
+  if (!directLuxor && !workerUrl) return null;
 
   try {
     const receipt = directLuxor
@@ -131,27 +135,53 @@ async function maybeVerify(
             label: result.label || request.label,
             value: stdout,
             sandboxId: result.sandboxId,
-            exitCode: result.exitCode,
-            stdout,
-            stderr,
           };
         })()
       : await createLuxorVerifier({ workerUrl })(request);
-    await ctx.runMutation(internal.sessions.appendEvent, {
-      sessionId,
-      role: "luxor",
-      channel,
-      text: `${receipt.label}: ${receipt.value}`,
-      luxorRunId: receipt.sandboxId,
-    });
     return {
       label: receipt.label,
       value: receipt.value,
       sandboxId: receipt.sandboxId,
     };
   } catch {
-    return undefined;
+    return null;
   }
+}
+
+async function maybeVerify(
+  ctx: ActionCtx,
+  sessionId: Id<"sessions">,
+  channel: "web" | "linq",
+  input: {
+    symptom: string;
+    history: HistoryEvent[];
+    manual?: ScrapedManual | null;
+    generatePlan: VerificationPlanGenerator;
+  },
+): Promise<VerificationContext | undefined> {
+  if (!hasLuxorConfig()) return undefined;
+
+  const request = await planVerificationRequest(
+    {
+      symptom: input.symptom,
+      history: input.history,
+      manual: input.manual,
+    },
+    { generatePlan: input.generatePlan },
+  );
+  if (!request) return undefined;
+
+  const receipt = await runLuxorRequest(ctx, request);
+  if (!receipt) return undefined;
+
+  await ctx.runMutation(internal.sessions.appendEvent, {
+    sessionId,
+    role: "luxor",
+    channel,
+    text: `${receipt.label}: ${receipt.value}`,
+    luxorRunId: receipt.sandboxId,
+  });
+  return receipt;
 }
 
 const turnResultValidator = v.object({
@@ -448,7 +478,7 @@ export const resolveStepVideo = internalAction({
       const hasVideos = Array.isArray(videos)
         ? videos.length > 0
         : Boolean(videos);
-      await ctx.runMutation(internal.sessions.completeStepVideo, {
+      return await ctx.runMutation(internal.sessions.completeStepVideo, {
         sessionId: args.sessionId,
         question: args.question,
         expectedStepIndex,
@@ -486,9 +516,113 @@ export const resolveStepVideo = internalAction({
           ? { excludeUrls: args.excludeVideoUrls }
           : {}),
       });
-      await finish(videos);
+      const saved = await finish(videos);
+      const instruction = (
+        args.instruction?.trim() ||
+        branch.instruction ||
+        ""
+      ).trim();
+      const transcriptVideos = videos.filter(
+        (video) => video.transcript.trim().length > 0,
+      );
+      if (
+        saved &&
+        transcriptVideos.length > 0 &&
+        instruction &&
+        !baseMarkup.includes("VerifyReceipt(") &&
+        hasLuxorConfig()
+      ) {
+        await ctx.scheduler.runAfter(0, internal.actions.resolveStepVerification, {
+          sessionId: args.sessionId,
+          question: args.question,
+          instruction,
+          expectedStepIndex,
+          videos: transcriptVideos.map((video) => ({
+            title: video.title,
+            url: video.url,
+            note: video.note ?? "",
+            transcript: video.transcript.slice(0, 8000),
+          })),
+        });
+      }
     } catch {
       await finish(null);
+    }
+
+    return null;
+  },
+});
+
+export const resolveStepVerification = internalAction({
+  args: {
+    sessionId: v.id("sessions"),
+    question: v.string(),
+    instruction: v.string(),
+    expectedStepIndex: v.number(),
+    videos: v.array(
+      v.object({
+        title: v.string(),
+        url: v.string(),
+        note: v.optional(v.string()),
+        transcript: v.string(),
+      }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const view = await ctx.runQuery(internal.sessions.getForAction, {
+      sessionId: args.sessionId,
+    });
+    if (!view) return null;
+    const { session } = view;
+    if (
+      session.currentStepIndex !== args.expectedStepIndex ||
+      session.videoStatus !== "ready" ||
+      session.videoQuestion !== args.question ||
+      session.safetyLevel === "call_pro" ||
+      session.openuiMarkup.includes("VerifyReceipt(") ||
+      !hasLuxorConfig()
+    ) {
+      return null;
+    }
+
+    const instruction = args.instruction.replace(/\s+/g, " ").trim();
+    if (!instruction) return null;
+
+    const generatePlan = buildVerificationPlanGenerator();
+    for (const video of args.videos) {
+      if (!video.transcript.trim()) continue;
+      const request = await planTranscriptVerificationRequest(
+        {
+          symptom: session.title,
+          question: args.question,
+          instruction,
+          video: {
+            title: video.title,
+            url: video.url,
+            transcript: video.transcript,
+          },
+        },
+        { generatePlan },
+      );
+      if (!request) continue;
+
+      const receipt = await runLuxorRequest(ctx, request);
+      if (!receipt) continue;
+
+      const markup = canonicalizeBoardMarkup(
+        ensureReceipt(session.openuiMarkup, receipt),
+      );
+      await ctx.runMutation(internal.sessions.completeStepVerification, {
+        sessionId: args.sessionId,
+        question: args.question,
+        expectedStepIndex: args.expectedStepIndex,
+        markup,
+        label: receipt.label,
+        value: receipt.value,
+        sandboxId: receipt.sandboxId,
+      });
+      return null;
     }
 
     return null;

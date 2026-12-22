@@ -241,6 +241,41 @@ export const completeStepVideo = internalMutation({
   },
 });
 
+export const completeStepVerification = internalMutation({
+  args: {
+    sessionId: v.id("sessions"),
+    question: v.string(),
+    expectedStepIndex: v.number(),
+    markup: v.string(),
+    label: v.string(),
+    value: v.string(),
+    sandboxId: v.string(),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const session = await ctx.db.get(args.sessionId);
+    if (!session) return false;
+    if (
+      session.currentStepIndex !== args.expectedStepIndex ||
+      session.videoStatus !== "ready" ||
+      session.videoQuestion !== args.question ||
+      session.openuiMarkup.includes("VerifyReceipt(")
+    ) {
+      return false;
+    }
+    await ctx.db.patch(args.sessionId, { openuiMarkup: args.markup });
+    await ctx.db.insert("events", {
+      sessionId: args.sessionId,
+      role: "luxor",
+      channel: session.source === "linq" ? "linq" : "web",
+      text: `${args.label}: ${args.value}`,
+      luxorRunId: args.sandboxId,
+      createdAt: Date.now(),
+    });
+    return true;
+  },
+});
+
 export const claimWebhookEvent = internalMutation({
   args: { eventId: v.string() },
   handler: async (ctx, args) => {

@@ -214,6 +214,132 @@ describe("Step video enrichment", () => {
     );
   });
 
+  it("adds a Luxor receipt when the LLM matches How to Check to a video transcript", async () => {
+    vi.stubEnv("LUXOR_API_KEY", "");
+    vi.stubEnv("LUXORAI_API_KEY", "");
+    vi.stubEnv("LUXOR_WORKER_URL", "https://luxor.test");
+
+    const t = convexTest({ schema, modules });
+    const { sessionId, slug } = await t.mutation(api.sessions.create, {
+      symptom: "My lamp flickers when I switch it on",
+      source: "web",
+    });
+    const transcript =
+      "Plug a working lamp into another outlet and check if it flickers. This outlet test shows whether the lamp is the problem.";
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("tokenfactory.nebius.com")) {
+        const body = JSON.parse(String(init?.body)) as { stream?: boolean };
+        if (body.stream === false) {
+          return jsonResponse({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    matches: true,
+                    label: "Outlet check shown in video",
+                    summary:
+                      "Video shows plugging a working lamp into another outlet and checking for flicker.",
+                    evidence: [
+                      "Plug a working lamp into another outlet and check if it flickers.",
+                    ],
+                  }),
+                },
+              },
+            ],
+          });
+        }
+        return sseResponse([BOARD]);
+      }
+      if (url === "https://luxor.test/verify") {
+        return jsonResponse({
+          label: "Outlet check shown in video",
+          sandbox_id: "sbx_transcript_123",
+          exit_code: 0,
+          stdout:
+            "“Plug a working lamp into another outlet and check if it flickers.” — Video shows the outlet check. (source: https://www.youtube.com/watch?v=outletVid1)",
+          stderr: "",
+        });
+      }
+      if (url === "https://api.monid.ai/v1/run") {
+        const body = JSON.parse(String(init?.body)) as { endpoint: string };
+        if (body.endpoint === "/free/youtube/search") {
+          return jsonResponse({
+            status: "COMPLETED",
+            providerResponse: { httpStatus: 200 },
+            output: {
+              videos: [
+                {
+                  id: "outletVid1",
+                  url: "https://www.youtube.com/watch?v=outletVid1",
+                  title: "How to check an outlet for flickering lights",
+                  channel: { name: "Lamp Tips" },
+                  durationSeconds: 300,
+                },
+              ],
+            },
+          });
+        }
+        return jsonResponse({
+          status: "COMPLETED",
+          providerResponse: { httpStatus: 200 },
+          output: { text: transcript },
+        });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await t.action(api.actions.startDiagnosis, { sessionId });
+    await t.action(internal.actions.resolveStepVideo, {
+      sessionId,
+      question: "Does the lamp flicker on another outlet?",
+      instruction:
+        "Plug a working lamp into another outlet and watch for 30 seconds.",
+    });
+
+    const verificationArgs = {
+      sessionId,
+      question: "Does the lamp flicker on another outlet?",
+      instruction:
+        "Plug a working lamp into another outlet and watch for 30 seconds.",
+      expectedStepIndex: 0,
+      videos: [
+        {
+          title: "How to check an outlet for flickering lights",
+          url: "https://www.youtube.com/watch?v=outletVid1",
+          note: "For: “Does the lamp flicker on another outlet?” · Transcript verified via Monid · Lamp Tips.",
+          transcript,
+        },
+      ],
+    };
+
+    await t.action(internal.actions.resolveStepVerification, {
+      ...verificationArgs,
+      expectedStepIndex: 99,
+    });
+    const before = await t.query(api.sessions.getBySlug, { slug });
+    expect(before?.session.openuiMarkup).not.toContain("VerifyReceipt(");
+
+    await t.action(internal.actions.resolveStepVerification, verificationArgs);
+    const resolved = await t.query(api.sessions.getBySlug, { slug });
+    expect(resolved?.session.openuiMarkup.split("\n")[0]).toBe(
+      "root = Board([safety, branch, verifiedReceipt, stepVideoGuide])",
+    );
+    expect(resolved?.session.openuiMarkup).toContain(
+      'VerifyReceipt("Outlet check shown in video"',
+    );
+    expect(resolved?.session.openuiMarkup).toContain("sbx_transcript_123");
+    expect(
+      resolved?.events.some(
+        (event) =>
+          event.role === "luxor" &&
+          event.luxorRunId === "sbx_transcript_123",
+      ),
+    ).toBe(true);
+  });
+
   it("clears pending state without adding a video when nothing passes verification", async () => {
     const t = convexTest({ schema, modules });
     const { sessionId, slug } = await t.mutation(api.sessions.create, {

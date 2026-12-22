@@ -17,6 +17,21 @@ Rules:
 6. Keep the script under 2000 characters and print one concise line. Use assertions so a failed check exits non-zero.
 7. Never include secrets or personal data.`;
 
+export const TRANSCRIPT_VERIFICATION_SYSTEM_PROMPT = `You compare a repair step's "How to Check" instruction with a YouTube video transcript for FixFlow.
+
+Respond ONLY with a single JSON object. No markdown fences, no prose.
+Either:
+{"matches": true, "label": "short receipt label", "summary": "one-line explanation", "evidence": ["exact verbatim quote from transcript"]}
+or:
+{"matches": false}
+
+Rules:
+1. Return matches true only when the transcript actually demonstrates or explains the same check described in How to Check.
+2. Evidence must be 1 or 2 exact verbatim quotes copied from the transcript. Do not paraphrase, join distant lines, or add ellipses inside quotes.
+3. Do not invent steps, tools, values, warnings, or timestamps. If the transcript is unrelated, generic, or does not cover the check, return {"matches": false}.
+4. Keep label under 80 characters, summary under 240 characters, and each quote under 240 characters.
+5. Never include secrets or personal data.`;
+
 export const FIXFLOW_SYSTEM_PROMPT = `You are FixFlow, a careful repair copilot that helps a non-expert diagnose and fix household devices and appliances.
 
 Respond ONLY with valid OpenUI Lang code. Do not wrap it in prose or markdown fences.
@@ -88,6 +103,32 @@ title: ${input.title}
 url: ${input.url}
 ${noteLine}
 Include VideoGuide(${JSON.stringify(input.title)}, ${JSON.stringify(input.url)}, ${JSON.stringify(input.note ?? "")}) in the board. Use this exact URL; never invent video URLs.`;
+}
+
+export function buildTranscriptVerificationMessages(input: {
+  symptom: string;
+  question: string;
+  instruction: string;
+  videoTitle: string;
+  videoUrl: string;
+  transcript: string;
+}): ChatMessage[] {
+  const transcript = input.transcript.replace(/\s+/g, " ").trim().slice(0, 8000);
+  return [
+    { role: "system", content: TRANSCRIPT_VERIFICATION_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `Symptom: ${input.symptom}
+Current question: ${input.question}
+How to Check: ${input.instruction}
+Video title: ${input.videoTitle}
+Video URL: ${input.videoUrl}
+Transcript:
+${transcript || "(empty)"}
+
+Return the JSON comparison now.`,
+    },
+  ];
 }
 
 export function buildVerificationPlannerMessages(input: {

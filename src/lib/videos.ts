@@ -12,9 +12,13 @@ export type StepVideoContext = {
   excludeUrls?: string[];
 };
 
+export type StepVideoMatch = VideoGuideRef & {
+  transcript: string;
+};
+
 export type StepVideoFinder = (
   context: StepVideoContext,
-) => Promise<VideoGuideRef[]>;
+) => Promise<StepVideoMatch[]>;
 
 export type ParsedVideo = {
   provider: "youtube" | "vimeo" | "direct" | "link";

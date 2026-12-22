@@ -3,13 +3,15 @@ import { createRoot } from "react-dom/client";
 import "../src/app/globals.css";
 import { RepairBoard } from "../src/components/openui/RepairBoard";
 import type { VideoStatus } from "../src/components/openui/context";
-import { applyStepVideo } from "../src/lib/orchestrator";
+import { canonicalizeBoardMarkup } from "../src/lib/board";
+import { applyStepVideo, ensureReceipt } from "../src/lib/orchestrator";
 import type { VideoGuideRef } from "../src/lib/videos";
 
 type Scenario =
   | "lamp"
   | "no-video"
   | "two-videos"
+  | "verified-video"
   | "failure"
   | "hazard"
   | "fallback";
@@ -30,6 +32,13 @@ const OUTLET_VIDEO_TWO: VideoGuideRef = {
   title: "Outlet tester walkthrough for flickering lights",
   url: "https://www.youtube.com/watch?v=outletVid2",
   note: "For: “Does the lamp flicker when plugged into a different outlet?” · Transcript verified via Monid · Home Wiring.",
+};
+
+const TRANSCRIPT_RECEIPT = {
+  label: "Outlet check shown in video",
+  value:
+    "“Plug a working lamp into another outlet and check if it flickers.” (source: https://www.youtube.com/watch?v=outletVid1)",
+  sandboxId: "sbx_transcript_123",
 };
 
 const BULB_VIDEO: VideoGuideRef = {
@@ -59,6 +68,7 @@ function parseScenario(value: string | null): Scenario {
   if (
     value === "no-video" ||
     value === "two-videos" ||
+    value === "verified-video" ||
     value === "failure" ||
     value === "hazard" ||
     value === "fallback" ||
@@ -211,7 +221,11 @@ function Harness() {
         : scenario === "no-video"
           ? null
           : BULB_VIDEO;
-  const markup = applyStepVideo(baseBoard, stepVideo);
+  const withVideo = applyStepVideo(baseBoard, stepVideo);
+  const markup =
+    scenario === "verified-video"
+      ? canonicalizeBoardMarkup(ensureReceipt(withVideo, TRANSCRIPT_RECEIPT))
+      : withVideo;
 
   return (
     <main id="main" className="ff-shell">

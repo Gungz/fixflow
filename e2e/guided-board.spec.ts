@@ -258,6 +258,24 @@ test("shows two verified videos for a step when both are relevant", async ({
   ).toBeVisible();
 });
 
+test("shows a transcript-match Luxor receipt above the verified video", async ({
+  page,
+}) => {
+  await page.goto(harnessUrl("verified-video", "verified-video"));
+
+  await expect(
+    page.getByText("Video for This Question", { exact: true }),
+  ).toBeVisible({ timeout: 5_000 });
+  const receipt = page.locator("figure.ff-receipt");
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toContainText("Verified by FixFlow");
+  await expect(receipt).toContainText("Outlet check shown in video");
+  await expect(receipt).toContainText("sbx_transcript_123");
+  await expect(page.locator("figure.ff-receipt + section.ff-video")).toHaveCount(
+    1,
+  );
+});
+
 test("branch failure shows an inline alert, re-enables buttons, and keeps the old board", async ({
   page,
 }) => {

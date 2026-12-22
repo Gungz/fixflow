@@ -107,9 +107,9 @@ export function buildBoardProvenance(input: {
 }): BoardProvenance {
   const manualUrl =
     input.manualUrl?.trim() || detectFirstUrl(input.title) || undefined;
-  const luxorEvent = input.events.find(
-    (event) => event.role === "luxor" && event.luxorRunId,
-  );
+  const luxorEvent = [...input.events]
+    .reverse()
+    .find((event) => event.role === "luxor" && event.luxorRunId);
 
   let verification: BoardProvenance["verification"];
   if (luxorEvent?.luxorRunId) {

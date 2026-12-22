@@ -371,6 +371,8 @@ describe("Phase 7 — Monid tool gateway", () => {
         title: "Daikin E4 repair guide",
         url: "https://www.youtube.com/watch?v=secondVid22",
         note: "Transcript verified via Monid · HVAC Tips.",
+        transcript:
+          "Daikin AC blinking E4 means the low pressure sensor tripped. Reset the breaker and check the outdoor unit.",
       },
     ]);
     expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(3);
@@ -587,6 +589,8 @@ describe("Phase 7 — Monid tool gateway", () => {
         title: "How to reseat a light bulb",
         url: "https://www.youtube.com/watch?v=newVideo456",
         note: "For: “After firmly reseating the bulb, does the flicker stop?” · Transcript verified via Monid · Bulb Tips.",
+        transcript:
+          "Turn off the lamp and reseat the bulb firmly, then check if it still flickers.",
       },
     ]);
     expect(vi.mocked(fetchImpl)).toHaveBeenCalledTimes(2);

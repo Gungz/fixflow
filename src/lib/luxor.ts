@@ -76,7 +76,7 @@ export function createLuxorVerifier({
   };
 }
 
-export type VerificationBasis = "calculation" | "manual" | "ai";
+export type VerificationBasis = "calculation" | "manual" | "ai" | "transcript";
 
 export type VerificationManual = {
   url: string;
